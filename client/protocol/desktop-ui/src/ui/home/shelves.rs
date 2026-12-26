@@ -10,7 +10,7 @@ pub(super) const HEAD_H: f32 = t::SIZE_TOUCH_MIN;
 const HEAD_RISE: f32 = 12.0;
 /// How far a heading's press reaches past its words at the start and the end.
 const HEAD_PAD: f32 = 10.0;
-/// Between a heading's focus ring and the covers right under it.
+/// Between the focus ring of a heading or its button and the covers right under them.
 const RING_AIR: f32 = 5.0;
 
 /// What a shelf's heading says and opens.
@@ -234,7 +234,8 @@ impl Launcher {
                 Vec2::splat(HEAD_H),
             );
             let said = tr("View");
-            let view = quiet_icon(ui, rect, Id::unique("home-view"), Icon::Sliders, said, true);
+            let id = Id::unique("home-view");
+            let view = quiet_icon_inset(ui, rect, inset, id, Icon::Sliders, said);
             self.focus_item(&view, "home-view", false);
             if view.clicked() {
                 self.open_menu(Dialog::HomeView, Anchor::Below(rect), "home-view".into());

@@ -846,3 +846,78 @@ fn a_headings_focus_ring_touches_nothing() {
         "{ring:?} in {row:?}"
     );
 }
+
+/// The focus ring round `id`, once the focus is on it.
+fn ring_round(f: &mut Frames, id: Id) -> Rect {
+    f.ctx.memory_mut(|m| m.request_focus(id));
+    rest(f);
+    assert_eq!(focused(f), Some(id));
+    let at = rect_of(f, id);
+    meshes_holding(&f.shapes, shade::FOCUS_RING_COLOR.get())
+        .into_iter()
+        .find(|ring| ring.contains(at.center()) && ring.height() < at.height() * 1.5)
+        .expect("a ring")
+}
+
+fn shoot_ring(f: &mut Frames, name: &str) {
+    if let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
+        f.shoot(&dir, name);
+    }
+}
+
+/// The ring round the stage's title keeps clear of the words over and under it and of Play.
+#[test]
+fn the_titles_focus_ring_touches_nothing() {
+    for title in ["Hades", "The Witcher 3: Wild Hunt \u{2014} Remastered"] {
+        let mut f = on_an_apple_tv();
+        let library = Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap());
+        library.revision = "ring".into();
+        let game = library
+            .games
+            .iter_mut()
+            .find(|g| g.app_id == HERO_APP as u32);
+        game.unwrap().title = title.into();
+        rest(&mut f);
+        let ring = ring_round(&mut f, Id::unique("hero-cover"));
+        shoot_ring(&mut f, &format!("title-ring-{}", title.len()));
+        let at = placed(&f);
+        assert!(ring.bottom() < at.actions.top(), "{ring:?} {at:?}");
+        assert!(ring.top() > frame::bar_band(&f.ctx).max, "{ring:?}");
+        let stage = Id::unique("home-stage");
+        let mut lines = 0;
+        for id in [stage.with("status"), stage.with(("line", 0_usize))] {
+            if let Some(line) = f.ctx.read_response(id) {
+                lines += 1;
+                assert!(!ring.intersects(line.rect), "{ring:?} {:?}", line.rect);
+            }
+        }
+        assert!(lines > 0, "no line by the title");
+    }
+}
+
+/// The ring round the button that sets how Home looks keeps clear of the covers under it.
+#[test]
+fn the_view_buttons_focus_ring_touches_nothing() {
+    use crate::config::HomeLayout;
+    for layout in [HomeLayout::Rows, HomeLayout::Grid, HomeLayout::List] {
+        let mut f = on_an_apple_tv();
+        f.l.settings.home_layout = layout;
+        rest(&mut f);
+        for _ in 0..8 {
+            if f.ctx.read_response(Id::unique("home-view")).is_some() {
+                break;
+            }
+            f.press(Key::ArrowDown);
+            rest(&mut f);
+        }
+        let id = Id::unique("home-view");
+        let ring = ring_round(&mut f, id);
+        shoot_ring(&mut f, &format!("view-ring-{layout:?}"));
+        let row = rect_of(&f, id);
+        assert!(
+            ring.top() >= row.top() + 4.0 && ring.bottom() <= row.bottom() - 4.0,
+            "{layout:?}: {ring:?} in {row:?}"
+        );
+    }
+}
