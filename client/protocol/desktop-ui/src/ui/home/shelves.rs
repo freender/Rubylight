@@ -10,6 +10,8 @@ pub(super) const HEAD_H: f32 = t::SIZE_TOUCH_MIN;
 const HEAD_RISE: f32 = 12.0;
 /// How far a heading's press reaches past its words at the start and the end.
 const HEAD_PAD: f32 = 10.0;
+/// Between a heading's focus ring and the covers right under it.
+const RING_AIR: f32 = 5.0;
 
 /// What a shelf's heading says and opens.
 pub(super) struct Heading<'a> {
@@ -214,9 +216,10 @@ impl Launcher {
         );
         shapes.extend(icons::shapes(Icon::Right, chevron, quiet));
         ui.painter().extend(shapes);
+        let inset = glass::focus_reach(ui.ctx()) + RING_AIR;
         focus_ring(
             ui,
-            press.shrink2(vec2(0.0, 4.0)),
+            press.shrink2(vec2(0.0, inset)),
             &response,
             radius::CONTROL,
         );

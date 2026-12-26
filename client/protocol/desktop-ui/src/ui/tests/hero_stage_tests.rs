@@ -813,3 +813,36 @@ fn a_tv_draws_the_next_row_down_to_the_screens_bottom() {
     });
     assert!(drawn, "no cover reaches the screen's bottom");
 }
+
+/// The ring round a heading keeps clear of the covers under it and of what is over it.
+#[test]
+fn a_headings_focus_ring_touches_nothing() {
+    let mut f = on_an_apple_tv();
+    rest(&mut f);
+    let on_heading = |f: &Frames| {
+        let key = f.l.focused_key.as_deref();
+        key.is_some_and(|key| key.starts_with("heading:"))
+    };
+    for _ in 0..8 {
+        if on_heading(&f) {
+            break;
+        }
+        f.press(Key::ArrowDown);
+        rest(&mut f);
+    }
+    assert!(on_heading(&f), "{:?}", f.l.focused_key);
+    if let Some(dir) = std::env::var_os("NIGHTJAR_SHOTS").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&dir).expect("the folder for the screenshots");
+        f.shoot(&dir, "heading-ring");
+    }
+    let row = rect_of(&f, focused(&f).expect("a focus"));
+    let rings = meshes_holding(&f.shapes, shade::FOCUS_RING_COLOR.get());
+    let ring = rings
+        .iter()
+        .find(|ring| ring.contains(row.center()) && ring.height() < row.height() * 1.5)
+        .expect("a ring round the heading");
+    assert!(
+        ring.top() >= row.top() + 4.0 && ring.bottom() <= row.bottom() - 4.0,
+        "{ring:?} in {row:?}"
+    );
+}
