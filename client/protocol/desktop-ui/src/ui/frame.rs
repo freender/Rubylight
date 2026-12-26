@@ -169,6 +169,38 @@ pub(super) fn runs_under_hints(ctx: &Context) -> bool {
     Form::of(ctx) == Form::Tv && hints_at(ctx).is_some() && !crate::theme::high_contrast()
 }
 
+/// Between a TV's last names and the button hints, and between the bar and the row that shows whole with them.
+pub(super) const NAMES_AIR: f32 = 8.0;
+
+fn names_end_id() -> Id {
+    Id::unique("frame-names-end")
+}
+
+/// Says whether what the page has drawn last are covers with their names under them.
+pub(super) fn ends_in_names(ctx: &Context, names: bool) {
+    ctx.data_mut(|d| d.insert_temp(names_end_id(), names));
+}
+
+/// Whether a page that ends now keeps only [`NAMES_AIR`] past its last row: the names under a TV's covers
+/// have no focus ring to keep clear, and with more room the last two rows would not both show whole.
+pub(super) fn take_names_end(ctx: &Context) -> bool {
+    let names = ctx.data_mut(|d| d.remove_temp::<bool>(names_end_id()));
+    names == Some(true) && Form::of(ctx) == Form::Tv && hints_at(ctx).is_some()
+}
+
+fn under_hints_id() -> Id {
+    Id::unique("frame-under-hints")
+}
+
+/// Says how much of the page is left beneath a TV's button hints: 1, and down to 0 at its end.
+pub(super) fn set_under_hints(ctx: &Context, left: f32) {
+    ctx.data_mut(|d| d.insert_temp(under_hints_id(), left));
+}
+
+pub(super) fn under_hints(ctx: &Context) -> f32 {
+    ctx.data(|d| d.get_temp(under_hints_id())).unwrap_or(1.0)
+}
+
 /// What is fixed at the window's bottom: a phone's destinations, or the button hints.
 pub(crate) fn foot(ctx: &Context) -> f32 {
     let safe = safe_area::safe_area(ctx).bottom;

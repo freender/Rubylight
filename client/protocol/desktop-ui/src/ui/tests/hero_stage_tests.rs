@@ -921,3 +921,56 @@ fn the_view_buttons_focus_ring_touches_nothing() {
         );
     }
 }
+
+/// At the end of a grid the last two rows show whole, with no empty strip over the button hints.
+#[test]
+fn a_tv_shows_the_last_two_rows_whole() {
+    use crate::config::HomeLayout;
+    for all_games in [false, true] {
+        let mut f = on_an_apple_tv();
+        let library = Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap());
+        library.revision = "end".into();
+        // One section of installed games.
+        let store = library.games.iter().find_map(|game| game.store.clone());
+        for (n, game) in library.games.iter_mut().enumerate() {
+            game.installed = Some(true);
+            game.store = store.clone().map(|store| {
+                let id = n.to_string();
+                rubylight_native_api::library::Store { id, ..store }
+            });
+            game.game_id = Some(format!("steam:{n}"));
+        }
+        f.l.settings.home_layout = HomeLayout::Grid;
+        if all_games {
+            f.l.search_open = true;
+            f.l.go(Screen::AllGames);
+        }
+        rest(&mut f);
+        let mut last = None;
+        let mut above = None;
+        for _ in 0..20 {
+            f.press(Key::ArrowDown);
+            rest(&mut f);
+            let on = focused(&f);
+            if on == last {
+                break;
+            }
+            above = std::mem::replace(&mut last, on);
+        }
+        let page = frame::page_rect(&f.ctx);
+        let (above, last) = (
+            rect_of(&f, above.expect("a row")),
+            rect_of(&f, last.expect("a row")),
+        );
+        shoot_ring(&mut f, &format!("list-end-{all_games}"));
+        let what = format!("all games {all_games}: {above:?} {last:?} {page:?}");
+        assert!(above.bottom() < last.top(), "{what}");
+        assert!(
+            above.top() >= frame::bar_end(&f.ctx) + frame::NAMES_AIR,
+            "{what}"
+        );
+        let air = page.bottom() - last.bottom();
+        assert!((air - frame::NAMES_AIR).abs() <= 1.0, "{what}");
+        assert_eq!(frame::under_hints(&f.ctx), 0.0, "{what}");
+    }
+}

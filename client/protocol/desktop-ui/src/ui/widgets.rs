@@ -520,6 +520,7 @@ pub(super) fn scroll_area(
                     ui.set_clip_rect(ui.clip_rect().with_max_y(window.bottom()));
                 }
                 ui.add_space(top);
+                frame::ends_in_names(ui.ctx(), false);
                 // Replace the outgoing page immediately, including revoked Work content.
                 // Only the incoming page settles. Hit targets stay at their final positions.
                 let arrival = Id::unique("route-arrival");
@@ -542,7 +543,11 @@ pub(super) fn scroll_area(
                 } else {
                     safe_area::safe_area(ui.ctx()).bottom
                 };
-                ui.add_space(space::XXL + safe);
+                ui.add_space(if frame::take_names_end(ui.ctx()) {
+                    frame::NAMES_AIR
+                } else {
+                    space::XXL + safe
+                });
             });
         });
         ui.spacing_mut().scroll.bar_outer_margin = bar_margin;
@@ -646,10 +651,14 @@ fn scroll_bottom_fade<R>(
     }
 }
 
-/// Shades what goes on beneath a TV's button hints, from over their line to the window's bottom.
+/// Shades what goes on beneath a TV's button hints, from over their line to the window's bottom. The shade
+/// goes as the page comes to its end, where it would only dim the last row's names.
 fn hints_shade<R>(ui: &Ui, list: &egui::scroll_area::ScrollAreaOutput<R>, canvas: Color32) {
     let window = ui.ctx().content_rect();
-    let shade = canvas.gamma_multiply(HINTS_SHADE);
+    let hidden = list.content_size.y - list.inner_rect.height();
+    let left = ((hidden - list.state.clamped_offset().y) / frame::HINTS_FADE).clamp(0.0, 1.0);
+    frame::set_under_hints(ui.ctx(), left);
+    let shade = canvas.gamma_multiply(HINTS_SHADE * left);
     let line = list.inner_rect.bottom();
     let mut mesh = egui::Mesh::default();
     for (y, colour) in [

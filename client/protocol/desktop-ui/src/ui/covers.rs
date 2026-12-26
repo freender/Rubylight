@@ -2,7 +2,7 @@
 //! a cover in a shelf or grid with its name under it.
 
 use super::design_tokens as t;
-use super::frame::Form;
+use super::frame::{self, Form};
 use super::*;
 use egui::Shape;
 use std::borrow::Cow;
@@ -49,7 +49,27 @@ pub(super) struct CoverGrid {
 impl CoverGrid {
     /// The grid of the page `ui` stands on, with covers at least `least` wide.
     pub(super) fn on(ui: &Ui, least: f32) -> Self {
-        Self::of(Form::of(ui.ctx()), ui.available_width(), least)
+        let room = ui.available_width();
+        let grid = Self::of(Form::of(ui.ctx()), room, least);
+        if Form::of(ui.ctx()) == Form::Tv {
+            grid.two_rows_in(frame::page_rect(ui.ctx()).bottom() - frame::bar_end(ui.ctx()))
+        } else {
+            grid
+        }
+    }
+
+    /// With covers a little smaller and further apart where that shows two rows with their names whole in
+    /// `height`. Sizes that would need much smaller ones stay as the player set them.
+    fn two_rows_in(mut self, height: f32) -> Self {
+        const LEAST: f32 = 0.94;
+        let row = (height - 2.0 * frame::NAMES_AIR - self.row_gap) / 2.0;
+        let width = ((row - caption_height(1)) * t::COVER_ASPECT).floor();
+        if self.columns > 1 && width < self.width && width >= self.width * LEAST {
+            let columns = self.columns as f32;
+            self.gap += (self.width - width) * columns / (columns - 1.0);
+            self.width = width;
+        }
+        self
     }
 
     pub(super) fn of(form: Form, room: f32, least: f32) -> Self {
