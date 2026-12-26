@@ -193,7 +193,7 @@ pub(super) fn runs_under_hints(ctx: &Context) -> bool {
 }
 
 /// Between a TV's last names and the button hints.
-pub(super) const NAMES_AIR: f32 = 8.0;
+pub(super) const NAMES_AIR: f32 = 28.0;
 
 fn names_end_id() -> Id {
     Id::unique("frame-names-end")
