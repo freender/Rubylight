@@ -122,6 +122,29 @@ pub(super) fn bar_end(ctx: &Context) -> f32 {
     bar_band(ctx).max + BAR_PAD
 }
 
+fn bar_slides_id() -> Id {
+    Id::unique("frame-bar-slides")
+}
+
+/// Says for this frame whether the bar scrolls away with the page.
+pub(super) fn let_bar_slide(ctx: &Context, slides: bool) {
+    ctx.data_mut(|d| d.insert_temp(bar_slides_id(), slides));
+}
+
+pub(super) fn bar_slides(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp(bar_slides_id())).unwrap_or(false)
+}
+
+/// Where the room for what has scrolled starts: under the bar, or where the bar goes with the page, at the
+/// end of the overscan.
+pub(super) fn room_top(ctx: &Context) -> f32 {
+    if bar_slides(ctx) {
+        bar_band(ctx).min
+    } else {
+        bar_end(ctx)
+    }
+}
+
 /// Where a page without a stage starts: under the bar, or on a phone, which has its destinations at the
 /// bottom, in the row where the bar would be.
 pub(super) fn page_top(ctx: &Context) -> f32 {
@@ -169,7 +192,7 @@ pub(super) fn runs_under_hints(ctx: &Context) -> bool {
     Form::of(ctx) == Form::Tv && hints_at(ctx).is_some() && !crate::theme::high_contrast()
 }
 
-/// Between a TV's last names and the button hints, and between the bar and the row that shows whole with them.
+/// Between a TV's last names and the button hints.
 pub(super) const NAMES_AIR: f32 = 8.0;
 
 fn names_end_id() -> Id {

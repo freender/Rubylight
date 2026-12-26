@@ -293,6 +293,7 @@ impl Launcher {
         view: &View<'_>,
         commands: &mut Vec<Command>,
     ) {
+        let head = ui.min_rect().top();
         let listed = self.listed(ui.ctx(), view);
         // There is a platform for every game the library has.
         if listed.chips.chips.is_empty() {
@@ -358,7 +359,7 @@ impl Launcher {
                             self.game_cover(ui, view, &item, caption, width, first, commands);
                         }
                     });
-                    self.centre_line(ui, before.as_deref(), None);
+                    self.centre_line(ui, before.as_deref(), (row == 0).then_some(head));
                 },
             );
         });

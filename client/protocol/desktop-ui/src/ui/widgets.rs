@@ -443,7 +443,12 @@ pub(super) fn page_scroll(
 ) -> f32 {
     let area = frame::page_rect(ui.ctx());
     let top = frame::page_top(ui.ctx());
-    scroll_area(ui, id, to_top, area, top, top, add)
+    let under = if frame::bar_slides(ui.ctx()) {
+        frame::room_top(ui.ctx())
+    } else {
+        top
+    };
+    scroll_area(ui, id, to_top, area, top, under, add)
 }
 
 /// [`page_scroll`] for a page with a stage, which goes up behind the bar: it starts at the window's top.
@@ -454,7 +459,7 @@ pub(super) fn stage_scroll(
     add: impl FnOnce(&mut Ui),
 ) -> f32 {
     let area = frame::page_rect(ui.ctx());
-    let under = frame::bar_end(ui.ctx());
+    let under = frame::room_top(ui.ctx());
     scroll_area(ui, id, to_top, area, 0.0, under, add)
 }
 

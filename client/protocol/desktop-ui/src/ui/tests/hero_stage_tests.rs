@@ -704,7 +704,7 @@ fn a_tv_keeps_the_focused_row_in_the_middle() {
         for step in 0..8 {
             f.press(Key::ArrowDown);
             rest(&mut f);
-            let room = frame::page_rect(&f.ctx).with_min_y(frame::bar_end(&f.ctx));
+            let room = frame::page_rect(&f.ctx).with_min_y(frame::room_top(&f.ctx));
             let at = rect_of(&f, focused(&f).expect("a focus"));
             let what = format!("{layout:?}, step {step}: {:?} {at:?}", f.l.focused_key);
             assert!(
@@ -756,7 +756,7 @@ fn a_tv_keeps_the_focused_line_of_all_games_in_the_middle() {
                 .is_some_and(|key| key.starts_with("game:"));
         if on_game {
             let at = rect_of(&f, focused(&f).expect("a focus"));
-            let room = frame::page_rect(&f.ctx).with_min_y(frame::bar_end(&f.ctx));
+            let room = frame::page_rect(&f.ctx).with_min_y(frame::room_top(&f.ctx));
             assert!(
                 at.top() >= room.top() && at.bottom() <= room.bottom(),
                 "{step}: {at:?} {room:?}"
@@ -965,12 +965,113 @@ fn a_tv_shows_the_last_two_rows_whole() {
         shoot_ring(&mut f, &format!("list-end-{all_games}"));
         let what = format!("all games {all_games}: {above:?} {last:?} {page:?}");
         assert!(above.bottom() < last.top(), "{what}");
-        assert!(
-            above.top() >= frame::bar_end(&f.ctx) + frame::NAMES_AIR,
-            "{what}"
-        );
+        assert!(above.top() >= frame::room_top(&f.ctx), "{what}");
         let air = page.bottom() - last.bottom();
         assert!((air - frame::NAMES_AIR).abs() <= 1.0, "{what}");
         assert_eq!(frame::under_hints(&f.ctx), 0.0, "{what}");
+    }
+}
+
+/// On a TV the bar goes up with the games and is back at their top, where Back leads first.
+#[test]
+fn a_tvs_bar_goes_with_the_games_and_back_brings_it() {
+    use crate::config::HomeLayout;
+    let bar = Id::unique(("nav", "Games"));
+    for screen in [Screen::Home, Screen::AllGames] {
+        let mut f = on_an_apple_tv();
+        f.l.settings.home_layout = HomeLayout::Grid;
+        if screen == Screen::AllGames {
+            f.l.open(Screen::AllGames);
+        }
+        rest(&mut f);
+        let shown = rect_of(&f, bar);
+        assert_eq!(shown.top(), frame::bar_band(&f.ctx).min, "{screen:?}");
+        for _ in 0..4 {
+            f.press(Key::ArrowDown);
+            rest(&mut f);
+        }
+        shoot_ring(&mut f, &format!("bar-gone-{}", screen == Screen::Home));
+        assert!(
+            rect_of(&f, bar).bottom() < 0.0,
+            "{screen:?}: the bar is gone"
+        );
+        let key = f.l.focused_key.clone();
+        f.press(Key::ArrowUp);
+        rest(&mut f);
+        assert_ne!(f.l.focused_key, key, "{screen:?}");
+        assert_ne!(f.l.focused_key.as_deref(), Some("top-Games"), "{screen:?}");
+        f.press(Key::ArrowDown);
+        rest(&mut f);
+        f.press(Key::Escape);
+        (0..8).for_each(|_| rest(&mut f));
+        assert_eq!(f.l.screen, screen, "the first Back stays");
+        assert!(matches!(f.l.dialog, Dialog::None), "{screen:?}");
+        assert_eq!(f.l.focused_key.as_deref(), Some("top-Games"), "{screen:?}");
+        assert!(f.l.page_scrolled < 1.0, "{screen:?}: {}", f.l.page_scrolled);
+        rest(&mut f);
+        assert_eq!(rect_of(&f, bar), shown, "{screen:?}");
+        f.press(Key::Escape);
+        rest(&mut f);
+        let left = match screen {
+            Screen::Home => matches!(f.l.dialog, Dialog::ConfirmExit),
+            _ => f.l.screen == Screen::Home,
+        };
+        assert!(left, "{screen:?}: at the top it leaves");
+    }
+}
+
+/// On a TV, Back far down the games goes to their top and to Games in the bar. The next one leaves.
+#[test]
+fn back_on_a_tv_goes_to_the_top_before_it_leaves() {
+    for (screen, tv) in [
+        (Screen::Home, true),
+        (Screen::AllGames, true),
+        (Screen::Home, false),
+        (Screen::AllGames, false),
+    ] {
+        let what = format!("{screen:?}, tv {tv}");
+        let mut f = home_with_games(80);
+        // A TV's Home has a shelf for each store.
+        let library = Arc::make_mut(f.hosts.list[0].native.library.as_mut().unwrap());
+        library.revision = "r2".into();
+        for (n, game) in library.games.iter_mut().enumerate() {
+            let store = ["steam", "epic", "gog", "xbox"][n % 4];
+            game.store = Some(rubylight_native_api::library::Store {
+                source: store.into(),
+                id: n.to_string(),
+                name: String::new(),
+            });
+            game.game_id = Some(format!("{store}:{n}"));
+        }
+        f.size = vec2(960.0, 540.0);
+        f.l.tv = tv;
+        f.l.settings.home_layout = crate::config::HomeLayout::Grid;
+        f.settle();
+        if screen == Screen::AllGames {
+            f.l.open(Screen::AllGames);
+            f.settle();
+        }
+        let scrolled = |f: &Frames| f.l.page_scrolled;
+        for _ in 0..6 {
+            pad_press(&mut f, Key::ArrowDown);
+            f.settle();
+        }
+        assert!(scrolled(&f) > 100.0, "{what}: {}", scrolled(&f));
+        let left = |f: &Frames| match screen {
+            Screen::Home => matches!(f.l.dialog, Dialog::ConfirmExit),
+            _ => f.l.screen == Screen::Home,
+        };
+        pad_press(&mut f, Key::Escape);
+        if tv {
+            for _ in 0..60 {
+                f.settle();
+            }
+            assert!(!left(&f), "{what}: the first press stays");
+            assert_eq!(f.l.screen, screen, "{what}");
+            assert!(scrolled(&f) < 1.0, "{what}: {}", scrolled(&f));
+            assert_eq!(f.l.focused_key.as_deref(), Some("top-Games"), "{what}");
+            pad_press(&mut f, Key::Escape);
+        }
+        assert!(left(&f), "{what}: at the top it leaves");
     }
 }
