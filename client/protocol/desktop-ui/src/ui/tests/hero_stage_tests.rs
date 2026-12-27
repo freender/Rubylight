@@ -173,8 +173,10 @@ fn a_menu_closed_with_a_finger_or_a_mouse_leaves_no_ring_on_its_button() {
     ] {
         let mut f = demo_frames(size);
         set_mobile_context(&f.ctx, pointer);
-        f.settle();
         let id = Id::unique("home-view");
+        // The focus brings the button into view.
+        f.ctx.memory_mut(|m| m.request_focus(id));
+        (0..8).for_each(|_| drop(f.settle()));
         let at = rect_of(&f, id);
         f.click_at(at.center(), egui::PointerButton::Primary);
         assert!(matches!(f.l.dialog, Dialog::HomeView));
@@ -743,8 +745,7 @@ fn on_an_apple_tv() -> Frames {
             safe,
             keyboard_bottom: 0.0,
             form: nightjar_policy::viewport_scale::FormFactor::Tv,
-            touch_device: false,
-            duo: None,
+            ..MobileContext::default()
         },
     );
     f

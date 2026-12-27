@@ -487,7 +487,6 @@ mod tests {
             Duo {
                 fold: Some(fold),
                 rail_right: true,
-                ..Duo::default()
             },
             4,
         );
