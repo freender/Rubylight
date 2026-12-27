@@ -539,7 +539,9 @@ pub(super) fn scroll_area(
                 };
                 ui.add_space(space::XXL + safe);
             });
+            super::coast::stop_under_finger(ui);
         });
+        super::coast::note(ui, &list);
         ui.spacing_mut().scroll.bar_outer_margin = bar_margin;
         // A page runs off the window and beneath a phone's bar. Over the button hints it dissolves.
         if frame::hints_at(ui.ctx()).is_some() {
