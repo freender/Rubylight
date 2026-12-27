@@ -374,7 +374,7 @@ pub enum Command {
     PinPassed,
     /// The PIN screen for a stream start was cancelled: the start that waited is dropped.
     PinCancelled,
-    /// Close Nightjar (the app lock's way out).
+    /// Close Nightjar (the app lock's way out). On an Apple TV, go to the Home Screen.
     Quit,
     /// Shut down, restart or sleep this PC, once confirmed (`Dialog::ConfirmPower`).
     Power(crate::power_types::Offer),

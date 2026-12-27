@@ -71,6 +71,8 @@ mod ffi {
         pub fn nj_ios_watch_pads(moved: extern "C" fn());
         pub fn nj_ios_display_info(ui_window: *mut c_void, out: *mut DisplayInfo) -> bool;
         pub fn nj_ios_reduces_motion() -> bool;
+        #[cfg(target_os = "tvos")]
+        pub fn nj_ios_go_home() -> bool;
         #[cfg(target_os = "ios")]
         pub fn nj_ios_screen_reader_view(ui_window: *mut c_void) -> *mut c_void;
         pub fn nj_ios_set_hdr_brightness(ui_window: *mut c_void, boost: bool);
@@ -429,6 +431,20 @@ pub fn reduces_motion() -> bool {
         unsafe { ffi::nj_ios_reduces_motion() }
     }
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
+    {
+        false
+    }
+}
+
+/// Goes to an Apple TV's Home Screen and leaves Nightjar in the background, as the remote's TV button
+/// does. False where Nightjar has to quit instead. Main thread only.
+pub fn go_home() -> bool {
+    #[cfg(target_os = "tvos")]
+    {
+        // SAFETY: on the main thread.
+        unsafe { ffi::nj_ios_go_home() }
+    }
+    #[cfg(not(target_os = "tvos"))]
     {
         false
     }

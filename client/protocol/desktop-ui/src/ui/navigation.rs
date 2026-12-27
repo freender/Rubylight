@@ -668,14 +668,14 @@ impl Launcher {
         }
         match &self.dialog {
             Dialog::None => match self.screen {
-                // The end of the line: Escape or B asks to close Nightjar.
-                Screen::Home => self.ask(Dialog::ConfirmExit),
+                // The end of the line: Escape or B leaves Nightjar.
+                Screen::Home => self.leave_app(commands),
                 Screen::Hosts => {
                     if !self.trail.is_empty() || self.root() == Screen::Home {
                         let root = self.root();
                         self.pop(root);
                     } else {
-                        self.ask(Dialog::ConfirmExit);
+                        self.leave_app(commands);
                     }
                 }
                 Screen::Apps(_)
@@ -729,6 +729,15 @@ impl Launcher {
                 self.close_dialog();
             }
             _ => self.close_dialog(),
+        }
+    }
+
+    /// Back on the first page: an Apple TV goes to its Home Screen, everything else asks first.
+    fn leave_app(&mut self, commands: &mut Vec<Command>) {
+        if self.back_goes_home {
+            commands.push(Command::Quit);
+        } else {
+            self.ask(Dialog::ConfirmExit);
         }
     }
 

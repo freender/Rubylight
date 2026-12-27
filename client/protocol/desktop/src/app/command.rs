@@ -85,7 +85,8 @@ impl App {
                     cli.cancel();
                 }
             }
-            Command::Quit => self.running = false,
+            // An Apple TV keeps Nightjar in the background, as its other apps.
+            Command::Quit => self.running = crate::ios_bridge::go_home(),
             Command::OpenOnStart(game) => self.open_play_choose(game),
             Command::SetSignIn(on) => self.sign_in_set(on),
             Command::CopyPlayLink(game) => self.copy_play_link(&game),

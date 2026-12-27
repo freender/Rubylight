@@ -356,6 +356,26 @@ fn back_returns_to_the_screen_and_the_item_it_left() {
 }
 
 #[test]
+fn back_on_an_apple_tvs_first_page_goes_home_without_asking() {
+    for home in [true, false] {
+        let mut l = launcher(home, true);
+        l.back_goes_home = true;
+        l.go(Screen::Hosts);
+        l.open(Screen::Apps(1));
+        let mut commands = Vec::new();
+        l.back(&mut commands, false);
+        if home {
+            l.back(&mut commands, false);
+        }
+        assert_eq!(l.screen, if home { Screen::Home } else { Screen::Hosts });
+        assert!(commands.is_empty(), "home {home}: not there yet");
+        l.back(&mut commands, false);
+        assert!(matches!(l.dialog, Dialog::None), "home {home}: no question");
+        assert!(matches!(commands[..], [Command::Quit]), "home {home}");
+    }
+}
+
+#[test]
 fn back_ends_on_home_when_it_is_on_and_on_the_pcs_when_it_is_not() {
     let mut on = launcher(true, true);
     on.go(Screen::Hosts);

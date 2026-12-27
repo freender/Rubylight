@@ -421,6 +421,23 @@ bool nj_ios_reduces_motion(void) {
     }
 }
 
+#if TARGET_OS_TV
+// SDL takes the remote's Back before the launcher knows whether it leaves, and UIKit sees no B of a
+// controller, so the system cannot do this itself. `suspend` is not in the public headers.
+bool nj_ios_go_home(void) {
+    @autoreleasepool {
+        UIApplication *app = UIApplication.sharedApplication;
+        SEL suspend = NSSelectorFromString(@"suspend");
+        if (![app respondsToSelector:suspend]) {
+            return false;
+        }
+        // Once this pass is over: it still holds the app's state.
+        [app performSelector:suspend withObject:nil afterDelay:0];
+        return true;
+    }
+}
+#endif
+
 #if !TARGET_OS_TV
 static bool g_brightness_boosted = false;
 static CGFloat g_saved_brightness = -1.0;
