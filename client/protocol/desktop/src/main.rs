@@ -582,6 +582,7 @@ mod ios_main {
         #[cfg(target_os = "ios")]
         {
             app.pace_display();
+            app.hold_edge_swipes();
             app.follow_monitor_want();
             let window = app.window;
             app.gui.follow_screen_reader(window);
