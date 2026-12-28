@@ -23,14 +23,26 @@ final class NightjarTopShelf: TVTopShelfContentProvider {
         completionHandler(Self.content())
     }
 
+    private static func words(_ text: String) -> TVTopShelfContent {
+        let item = TVTopShelfSectionedItem(identifier: "words")
+        item.title = text
+        item.imageShape = .poster
+        return TVTopShelfSectionedContent(sections: [TVTopShelfItemCollection(items: [item])])
+    }
+
     private static func content() -> TVTopShelfContent? {
         guard let folder else {
             NSLog("Nightjar Top Shelf: no shared folder")
-            return nil
+            return words("No shared folder for \(Bundle.main.bundleIdentifier ?? "?")")
         }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let clock = DateFormatter()
+        clock.dateFormat = "MMM d, HH:mm:ss"
+        try? clock.string(from: Date()).write(
+            to: folder.appendingPathComponent("asked.txt"), atomically: true, encoding: .utf8)
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("game.json")),
               let game = try? JSONDecoder().decode(Game.self, from: data)
-        else { return nil }
+        else { return words("Shared folder works, no game in it") }
         let item = TVTopShelfSectionedItem(identifier: game.link.absoluteString)
         item.title = game.title
         item.imageShape = .poster

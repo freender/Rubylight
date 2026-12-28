@@ -41,3 +41,12 @@ bool nj_tv_top_shelf_show(const char *game, const char *image, const uint8_t *pi
         return true;
     }
 }
+
+// Test only: when tvOS last asked the extension for the shelf.
+size_t nj_tv_top_shelf_asked(char *buf, size_t cap) {
+    @autoreleasepool {
+        NSURL *file = [nj_tv_top_shelf_folder() URLByAppendingPathComponent:@"asked.txt"];
+        NSString *asked = file ? [NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:NULL] : nil;
+        return asked ? strlcpy(buf, asked.UTF8String, cap) : 0;
+    }
+}

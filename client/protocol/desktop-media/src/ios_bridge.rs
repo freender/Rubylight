@@ -76,6 +76,7 @@ mod ffi {
             picture: *const u8,
             len: usize,
         ) -> bool;
+        pub fn nj_tv_top_shelf_asked(buf: *mut c_char, cap: usize) -> usize;
     }
 
     unsafe extern "C" {
@@ -1123,6 +1124,15 @@ pub fn show_on_top_shelf(game: &str, image: &str, picture: &[u8]) -> bool {
     unsafe {
         ffi::nj_tv_top_shelf_show(game.as_ptr(), image.as_ptr(), picture.as_ptr(), picture.len())
     }
+}
+
+/// Test only: when tvOS last asked the extension for the shelf.
+#[cfg(target_os = "tvos")]
+pub fn top_shelf_asked() -> Option<String> {
+    let mut buf = [0u8; 64];
+    // SAFETY: `buf` is valid writable memory of length `buf.len()`.
+    let len = unsafe { ffi::nj_tv_top_shelf_asked(buf.as_mut_ptr().cast(), buf.len()) };
+    (len > 0 && len < buf.len()).then(|| String::from_utf8_lossy(&buf[..len]).into_owned())
 }
 
 /// Takes the link of the game that was pressed in the device's search, if one was since the last call.

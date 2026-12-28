@@ -1060,6 +1060,23 @@ fn init_app_inner(
     launcher.ios = cfg!(target_os = "ios");
     // The Apple TV app draws the webOS app's TV interface: a remote or a controller, no touch.
     launcher.tv = cfg!(target_os = "tvos");
+    // Test only: one fixed game, to prove the signing.
+    #[cfg(target_os = "tvos")]
+    {
+        let asked = ios_bridge::top_shelf_asked();
+        let shown = ios_bridge::show_on_top_shelf(
+            r#"{"title":"Nightjar test game","link":"rubylight://play?v=1&pc=top-shelf-test&app=1&name=Nightjar%20test%20game","image":"test-poster.png"}"#,
+            "test-poster.png",
+            include_bytes!("../packaging/tvos/test-poster.png"),
+        );
+        let words = format!(
+            "Top Shelf test: shared folder {}, tvOS last asked: {}",
+            if shown { "OK" } else { "MISSING" },
+            asked.as_deref().unwrap_or("never")
+        );
+        eprintln!("nightjar: {words}");
+        launcher.toast(words);
+    }
     launcher.hdr_display = sdl::display_hdr_capable(window, renderer);
     launcher.profiles.screen = screen_of(window);
     launcher.hdr_calibration_store = store.hdr_calibrations();
