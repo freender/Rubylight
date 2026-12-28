@@ -10,7 +10,7 @@ unsafe extern "C" {
         back: bool,
         keep_menu: bool,
         sizes: *mut f32,
-    ) -> i32;
+    ) -> bool;
     fn nj_ios_launcher_detach();
     fn nj_ios_share_link(text: *const c_char) -> bool;
     fn nj_ios_poll_menu(menu: u64) -> i32;
@@ -24,35 +24,21 @@ unsafe extern "C" {
     ) -> bool;
 }
 
-/// What the finger on the screen's edge does.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Swipe {
-    /// By this share of the window's width, negative from the right edge.
-    Moved(f32),
-    Back,
-    Stays,
-}
-
 pub struct View {
-    pub swipe: Option<Swipe>,
+    pub went_back: bool,
     pub body: f32,
     pub width: f32,
     pub height: f32,
 }
 
 pub fn update(window: *mut sdl3_sys::video::SDL_Window, back: bool, keep_menu: bool) -> View {
-    let mut sizes = [0.0; 4];
+    let mut sizes = [0.0; 3];
     let window = super::uikit_window(window);
-    // SAFETY: UIKit sees this window and a four-element output buffer only during this call.
-    let swipe = unsafe { nj_ios_launcher_update(window, back, keep_menu, sizes.as_mut_ptr()) };
-    let [body, width, height, along] = sizes;
+    // SAFETY: UIKit sees this window and a three-element output buffer only during this call.
+    let went_back = unsafe { nj_ios_launcher_update(window, back, keep_menu, sizes.as_mut_ptr()) };
+    let [body, width, height] = sizes;
     View {
-        swipe: match swipe {
-            1 => Some(Swipe::Moved(along)),
-            2 => Some(Swipe::Back),
-            3 => Some(Swipe::Stays),
-            _ => None,
-        },
+        went_back,
         body,
         width,
         height,

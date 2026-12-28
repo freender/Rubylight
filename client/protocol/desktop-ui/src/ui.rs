@@ -20,7 +20,6 @@ pub(crate) mod design_tokens;
 mod destinations;
 mod dialogs;
 pub mod doctor_card;
-mod edge_swipe;
 pub mod feedback_hook;
 pub mod files;
 mod first_run;
@@ -92,7 +91,6 @@ use covers::*;
 #[cfg(any(target_os = "ios", test))]
 pub use dialogs::MenuOutcome;
 use dialogs::*;
-pub use edge_swipe::EdgeSwipe;
 pub(crate) use frame::foot as page_foot;
 pub use from_moonlight::FromMoonlight;
 pub use hdr_calibration::{HdrCalibrationNotice, calibration_notice};
@@ -269,8 +267,10 @@ pub struct Launcher {
     /// The item pressed this frame. A finger or the mouse moves no focus, so what it opens has Back
     /// return here and not to the item that last had it.
     pressed_key: Option<String>,
-    /// The page a swipe from the edge moves, and the pictures of the ones before it.
-    page_swipe: edge_swipe::PageSwipe,
+    /// The finger that came down at the window's left edge, and where: moved in from there it goes back.
+    edge_finger: Option<(egui::TouchId, Pos2)>,
+    /// All active contacts, including ones away from the edge or over a dialog.
+    swipe_contacts: Vec<egui::TouchId>,
     /// The cards a menu's Hide can take off this frame's screen, in the order drawn, with their game.
     cards: Vec<(String, String)>,
     /// Some PC has games to show, so Home has something on it: a native library, or the app list
@@ -561,7 +561,8 @@ impl Launcher {
             game_info_keys: Default::default(),
             restore_key: None,
             pressed_key: None,
-            page_swipe: Default::default(),
+            edge_finger: None,
+            swipe_contacts: Vec::new(),
             cards: Vec::new(),
             home_ready: false,
             no_pcs: false,
@@ -892,6 +893,10 @@ impl Launcher {
         // What stands over the page dims all of it once: it does not fade as switched off besides.
         cover_page(&ctx, blocked);
         self.top_bar(ui, &view, logo, blocked, &mut commands);
+        self.swipe_back(
+            &ctx,
+            blocked || menu_open || popover_open || work_dialog_open,
+        );
         self.settle_play(&ctx, &view, &sources, &mut commands);
         // Every page scrolls whole beneath the bar, so whatever is revealed rests below it.
         self.scroll_inset = frame::room_top(&ctx) + space::S;
@@ -905,14 +910,13 @@ impl Launcher {
         let faded = std::mem::replace(&mut ui.visuals_mut().disabled_alpha, 1.0);
         // A stream's Control Center has gone with its stream.
         transition::gone(&ctx);
-        let drawn = self.start_swipe(ui, blocked);
         ui.add_enabled_ui(!blocked, |ui| {
             ui.visuals_mut().disabled_alpha = faded;
             let work = self
                 .destination_pc(&view)
                 .filter(|pc| self.work_host == Some(pc.id));
             let shown = Id::unique((drawn_screen, work.map(|pc| pc.id)));
-            let t = transition::turned(&ctx, page_turn_id(), shown);
+            let t = transition::turned(&ctx, Id::unique("launcher-page"), shown);
             // A page with a stage goes up behind the bar, and its picture stands still.
             let staged = work.is_none()
                 && match drawn_screen {
@@ -1019,7 +1023,7 @@ impl Launcher {
             // Back, once the page it leaves is drawn: the next one starts in its own scroll area.
             if std::mem::take(&mut self.back_pressed) {
                 feedback_hook::report(&ctx, nightjar_policy::ui_feedback_contract::Event::Back);
-                if !self.swipe_leaves_section() && !self.escape_library_search() {
+                if !self.escape_library_search() {
                     self.back(&mut commands, false);
                 }
             }
@@ -1028,7 +1032,6 @@ impl Launcher {
         });
         cover_page(&ctx, false);
         self.paint_ground(ui);
-        self.end_swipe(ui, drawn, blocked);
         self.paint_hints(ui, &view);
         if blocked {
             self.focus_screen = held_focus;
@@ -1184,11 +1187,6 @@ impl Launcher {
     fn chrome_to_top(&mut self) -> ToTop {
         std::mem::replace(&mut self.page_to_top, ToTop::No)
     }
-}
-
-/// What tells one page's arrival from the next.
-fn page_turn_id() -> Id {
-    Id::unique("launcher-page")
 }
 
 /// [`Launcher::inherited_from`] for a game (`pc` is its PC's own settings) or a PC (`pc` None).

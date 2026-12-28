@@ -11,7 +11,6 @@ static inline bool nj_edge_single(bool armed, bool began, unsigned fingers) {
 }
 
 static inline bool nj_edge_back(bool armed, double width, double distance, double dy, double speed) {
-    // A flick back towards the edge takes the page back however far it was.
-    return armed && distance > fabs(dy) && speed > -450 &&
+    return armed && distance > fabs(dy) &&
         (distance >= fmin(68, width * 0.2) || (distance >= 12 && speed > 450));
 }
