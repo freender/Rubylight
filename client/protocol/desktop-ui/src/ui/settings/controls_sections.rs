@@ -1405,7 +1405,7 @@ pub(super) fn draw_controls_sections(
             "Show games outside Nightjar",
             if cfg!(target_os = "tvos") {
                 en(
-                    "The game you played last shows at the top of the Home Screen while Nightjar is selected in the top row. Selecting it opens its page. Its name and cover stay on this device.",
+                    "The games you played last show at the top of the Home Screen while Nightjar is selected in the top row. Selecting one opens its page. Their names and covers stay on this device.",
                 )
             } else {
                 en(
