@@ -142,9 +142,10 @@ const HIDDEN: &[&str] = &[
 const HIDDEN_SECTIONS: &[&str] = &[en("Debug")];
 
 /// An Apple TV streams with the iPhone's media engine, so it keeps what webOS leaves out (picture,
-/// pacing, upscaling, HDR) and leaves out what an iPhone does (`ios::hides`, `ios::is_ios_only`)
-/// and what this box has no part for: a mouse, a keyboard to drive the app, a pasteboard, a
-/// microphone, a cellular link, files, and a touch screen for the floating button.
+/// pacing, upscaling, HDR) and leaves out what an iPhone does (`ios::hides`, `ios::is_ios_only`
+/// but for [`shares_with_ios`]) and what this box has no part for: a mouse, a keyboard to drive the
+/// app, a pasteboard, a microphone, a cellular link, files, and a touch screen for the floating
+/// button.
 const APPLE_TV_HIDDEN: &[&str] = &[
     // The PIN store uses a separate file that tvOS can purge while keeping pairings.
     "pin_lock",
@@ -195,6 +196,11 @@ const APPLE_TV_HIDDEN: &[&str] = &[
 
 /// The sections an Apple TV is left with nothing in.
 const APPLE_TV_HIDDEN_SECTIONS: &[&str] = &[en("Mouse & keyboard")];
+
+/// Whether an Apple TV has this row of the iPhone's: its Top Shelf shows a game outside the app.
+pub(super) fn shares_with_ios(id: &str) -> bool {
+    cfg!(target_os = "tvos") && id == "games_outside"
+}
 
 /// Whether PyroWave is on offer. A webOS TV decodes in its video hardware, which has no PyroWave;
 /// an Apple TV decodes it on its processor as an iPhone does.

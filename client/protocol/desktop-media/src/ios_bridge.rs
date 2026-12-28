@@ -76,6 +76,7 @@ mod ffi {
             picture: *const u8,
             len: usize,
         ) -> bool;
+        pub fn nj_tv_top_shelf_clear();
     }
 
     unsafe extern "C" {
@@ -1089,17 +1090,44 @@ pub fn show_in_search(games: &str) {
     }
 }
 
+/// Whether this device has a Top Shelf: Apple TV.
+pub const fn has_top_shelf() -> bool {
+    cfg!(target_os = "tvos")
+}
+
 /// Shows a game on the Apple TV's Top Shelf in place of the one before: JSON of
 /// `{"title", "link", "image"}`, where `image` names the file `picture` is kept in. False when the
-/// app was signed without the folder it shares with its extension.
-#[cfg(target_os = "tvos")]
+/// app was signed without the folder it shares with its extension. Any thread, one at a time.
 pub fn show_on_top_shelf(game: &str, image: &str, picture: &[u8]) -> bool {
-    let (Ok(game), Ok(image)) = (std::ffi::CString::new(game), std::ffi::CString::new(image)) else {
-        return false;
-    };
-    // SAFETY: NUL-terminated strings and a live slice, all read before the call returns.
+    #[cfg(target_os = "tvos")]
+    {
+        let (Ok(game), Ok(image)) = (std::ffi::CString::new(game), std::ffi::CString::new(image))
+        else {
+            return false;
+        };
+        // SAFETY: NUL-terminated strings and a live slice, all read before the call returns.
+        unsafe {
+            ffi::nj_tv_top_shelf_show(
+                game.as_ptr(),
+                image.as_ptr(),
+                picture.as_ptr(),
+                picture.len(),
+            )
+        }
+    }
+    #[cfg(not(target_os = "tvos"))]
+    {
+        let _ = (game, image, picture);
+        false
+    }
+}
+
+/// Takes the game off the Top Shelf, also one an earlier run left there.
+pub fn clear_top_shelf() {
+    #[cfg(target_os = "tvos")]
+    // SAFETY: a call without arguments.
     unsafe {
-        ffi::nj_tv_top_shelf_show(game.as_ptr(), image.as_ptr(), picture.as_ptr(), picture.len())
+        ffi::nj_tv_top_shelf_clear();
     }
 }
 

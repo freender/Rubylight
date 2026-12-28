@@ -14,6 +14,12 @@ Settings lists each section separately. Apple TV leaves out Work, touch controls
 
 Nightjar looks for a new stable release when it starts, at most every 12 hours, and says so. Download and sign it on your computer as before. Turn this off under Settings › App › **Check for updates automatically**.
 
+## The last played game on the Home Screen
+
+Turn on **Settings › App › Show games outside Nightjar**, then select Nightjar in the top row of the Home Screen: the game you played last shows above it, and selecting it opens its page without starting it. Hidden games never show. It is off by default, because everyone who uses the Apple TV can see the game.
+
+The game reaches the Home Screen through a folder that Nightjar shares with its Top Shelf extension, an app group. A signing tool has to register that group as `group.` followed by the app’s own identifier. With one that names it otherwise, nothing shows.
+
 ## HDR
 
 On an HDR TV, turn on **Settings › Video and Audio › Match Content › Match Dynamic Range** on Apple TV, or choose a **4K HDR** format. Nightjar requests HDR10 for HDR streams and calibration and releases the request afterwards. The TV may go black briefly while switching.
@@ -45,6 +51,7 @@ The `aarch64-apple-tvos` target has no prebuilt standard library. The packager u
 ## Troubleshooting
 
 - If no PCs appear, use **Add PC** to enter an address. Nightjar also browses `_nvstream._tcp` over Bonjour.
+- If no game shows on the Home Screen after you played one, sign the app with a tool that keeps app groups and app extensions.
 - If the signing tool asks for an iPhone profile, check that `DTPlatformName` in the IPA’s `Info.plist` is `appletvos`.
 - If the Siri Remote stops responding while a Bluetooth keyboard is connected, use **Control+Option+Shift+Tab** on the keyboard to open the Control Center. Disconnect the keyboard to return to the remote.
 - If a 4K TV stays at 1080p after waking, reopen Nightjar once the TV is ready.
