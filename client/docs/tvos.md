@@ -16,7 +16,7 @@ Nightjar looks for a new stable release when it starts, at most every 12 hours, 
 
 ## The last played game on the Home Screen
 
-Turn on **Settings › App › Show games outside Nightjar**, then select Nightjar in the top row of the Home Screen: the game you played last shows above it, and selecting it opens its page without starting it. Hidden games never show. It is off by default, because everyone who uses the Apple TV can see the game.
+Select Nightjar in the top row of the Home Screen: the game you played last shows above it, and selecting it opens its page without starting it. Hidden games never show. Everyone who uses the Apple TV can see the game; to show none, turn off **Settings › App › Show games outside Nightjar**.
 
 The game reaches the Home Screen through a folder that Nightjar shares with its Top Shelf extension, an app group. A signing tool has to register that group as `group.` followed by the app’s own identifier. With one that names it otherwise, nothing shows.
 
