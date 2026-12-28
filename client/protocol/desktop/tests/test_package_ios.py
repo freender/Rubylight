@@ -146,6 +146,48 @@ class IosPackagingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_ios_bundle.check_info_plist({**info, "NSSupportsLiveActivities": False}, platform="device")
 
+    def test_top_shelf_build_for_device_and_simulator(self):
+        for sdk in ("appletvos", "appletvsimulator"):
+            with self.subTest(sdk=sdk), tempfile.TemporaryDirectory() as work:
+                sim = sdk == "appletvsimulator"
+                info = package_ios.build_info_plist("8.1.6", "17.0", simulator=sim, platform="tvos")
+                info["DTPlatformName"] = sdk
+                app = Path(work)
+                group = package_ios.write_app_group(app / "group", info)
+                self.assertEqual(plistlib.loads(group.read_bytes()), {
+                    "com.apple.security.application-groups": ["group.io.github.ramazankara.nightjar.tvos"]})
+                with mock.patch.object(package_ios.subprocess, "run") as run, \
+                        mock.patch.object(package_ios, "output", return_value="/SDK"), \
+                        mock.patch.object(package_ios, "check_binary") as check:
+                    package_ios.build_top_shelf(app, info, sdk, "arm64", group)
+                bundle = app / "PlugIns/NightjarTopShelf.appex"
+                top_shelf = plistlib.loads((bundle / "Info.plist").read_bytes())
+                verify_ios_bundle.check_top_shelf_info(info, top_shelf)
+                with self.assertRaises(ValueError):
+                    verify_ios_bundle.check_top_shelf_info(info, {**top_shelf, "NSExtension": None})
+                command, sign = [call.args[0] for call in run.call_args_list]
+                self.assertIn("arm64-apple-tvos17.0" + ("-simulator" if sim else ""), command)
+                self.assertIn("_NSExtensionMain", command)
+                self.assertEqual("__entitlements" in command, sim)
+                source = next(Path(item) for item in command if item.endswith(".swift"))
+                name = top_shelf["NSExtension"]["NSExtensionPrincipalClass"]
+                self.assertIn(f"@objc({name})", source.read_text(encoding="utf-8"))
+                check.assert_called_once_with(bundle / "NightjarTopShelf", "arm64", "tvos", sim, "17.0")
+                self.assertEqual(sign, ["codesign", "--force", "--sign", "-",
+                                        "--entitlements", str(group), str(bundle)])
+
+    def test_a_bundle_without_the_app_group_is_rejected(self):
+        info = {"CFBundleIdentifier": "io.github.ramazankara.nightjar.tvos"}
+        key = "com.apple.security.application-groups"
+        for groups, good in ((["group.io.github.ramazankara.nightjar.tvos"], True), (["group.other"], False), (None, False)):
+            signed = b"" if groups is None else plistlib.dumps({key: groups})
+            with mock.patch.object(verify_ios_bundle.subprocess, "check_output", return_value=signed):
+                if good:
+                    verify_ios_bundle.check_app_group(Path("Nightjar.app"), info)
+                else:
+                    with self.assertRaises(ValueError):
+                        verify_ios_bundle.check_app_group(Path("Nightjar.app"), info)
+
     def test_activitykit_is_optional_on_ios_16_0(self):
         for command in ("LC_LOAD_WEAK_DYLIB", "LC_LOAD_DYLIB", None):
             link = "" if command is None else (

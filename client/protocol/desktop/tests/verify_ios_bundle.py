@@ -118,21 +118,41 @@ def check_vtool(binary, *, platform, max_minos):
         raise ValueError(f"{binary.name} minos {got_minos} exceeds allowed {allowed_minos}")
 
 
-def check_widget_info(info, widget):
+def check_extension_info(info, extension, *, name, suffix, point):
     expected = {
-        "CFBundleIdentifier": info["CFBundleIdentifier"] + ".widget",
-        "CFBundleExecutable": "NightjarWidget",
+        "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{suffix}",
+        "CFBundleExecutable": name,
         "CFBundlePackageType": "XPC!",
-        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+        "NSExtension": point,
     }
     for key in ("CFBundleVersion", "CFBundleShortVersionString", "MinimumOSVersion",
                 "CFBundleSupportedPlatforms", "UIDeviceFamily", "DTPlatformName"):
         if key not in info:
-            raise ValueError(f"Missing app {key} for widget")
+            raise ValueError(f"Missing app {key} for {name}")
         expected[key] = info[key]
     for key, value in expected.items():
-        if widget.get(key) != value:
-            raise ValueError(f"Unexpected widget {key}: {widget.get(key)!r}")
+        if extension.get(key) != value:
+            raise ValueError(f"Unexpected {name} {key}: {extension.get(key)!r}")
+
+
+def check_widget_info(info, widget):
+    check_extension_info(info, widget, name="NightjarWidget", suffix="widget",
+                         point={"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"})
+
+
+def check_top_shelf_info(info, top_shelf):
+    check_extension_info(info, top_shelf, name="NightjarTopShelf", suffix="topshelf",
+                         point={"NSExtensionPointIdentifier": "com.apple.tv-top-shelf",
+                                "NSExtensionPrincipalClass": "NightjarTopShelf"})
+
+
+def check_app_group(bundle, info):
+    # Without it in both signatures a sideloader registers no group, and the Top Shelf stays empty.
+    signed = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", str(bundle)],
+                                     stderr=subprocess.DEVNULL)
+    groups = plistlib.loads(signed).get("com.apple.security.application-groups") if signed else None
+    if groups != ["group." + info["CFBundleIdentifier"]]:
+        raise ValueError(f"{bundle.name} is signed for the app groups {groups}")
 
 
 def check_activity_link(binary):
@@ -177,6 +197,14 @@ def verify_app(app_path, *, platform, arch, max_minos=(16, 0, 0)):
     if platform == "tvos":
         if bundle.exists():
             raise ValueError("The iOS widget must not be embedded on Apple TV")
+        shelf = app / "PlugIns/NightjarTopShelf.appex"
+        if not (shelf / "Info.plist").is_file():
+            raise ValueError("Missing NightjarTopShelf.appex or its Info.plist")
+        top_shelf = plistlib.loads((shelf / "Info.plist").read_bytes())
+        check_top_shelf_info(info, top_shelf)
+        check_binary(shelf / top_shelf["CFBundleExecutable"], platform=platform, arch=arch, max_minos=max_minos)
+        for bundle in (app, shelf):
+            check_app_group(bundle, info)
     else:
         if not (bundle / "Info.plist").is_file():
             raise ValueError("Missing NightjarWidget.appex or its Info.plist")
