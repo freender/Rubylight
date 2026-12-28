@@ -14,11 +14,11 @@ Settings lists each section separately. Apple TV leaves out Work, touch controls
 
 Nightjar looks for a new stable release when it starts, at most every 12 hours, and says so. Download and sign it on your computer as before. Turn this off under Settings › App › **Check for updates automatically**.
 
-## The last played game on the Home Screen
+## The last played games on the Home Screen
 
-Select Nightjar in the top row of the Home Screen: the game you played last shows above it, and selecting it opens its page without starting it. Hidden games never show. Everyone who uses the Apple TV can see the game; to show none, turn off **Settings › App › Show games outside Nightjar**.
+Select Nightjar in the top row of the Home Screen: the five games you played last show above it, and selecting one opens its page without starting it. Hidden games never show. Everyone who uses the Apple TV can see them; to show none, turn off **Settings › App › Show games outside Nightjar**.
 
-The game reaches the Home Screen through a folder that Nightjar shares with its Top Shelf extension, an app group. A signing tool has to register that group as `group.` followed by the app’s own identifier. With one that names it otherwise, nothing shows.
+The games reach the Home Screen through a folder that Nightjar shares with its Top Shelf extension, an app group. A signing tool has to register that group as `group.` followed by the app’s own identifier. With one that names it otherwise, nothing shows.
 
 ## HDR
 

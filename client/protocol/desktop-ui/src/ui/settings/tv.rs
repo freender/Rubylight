@@ -197,7 +197,7 @@ const APPLE_TV_HIDDEN: &[&str] = &[
 /// The sections an Apple TV is left with nothing in.
 const APPLE_TV_HIDDEN_SECTIONS: &[&str] = &[en("Mouse & keyboard")];
 
-/// Whether an Apple TV has this row of the iPhone's: its Top Shelf shows a game outside the app.
+/// Whether an Apple TV has this row of the iPhone's: its Top Shelf shows games outside the app.
 pub(super) fn shares_with_ios(id: &str) -> bool {
     cfg!(target_os = "tvos") && id == "games_outside"
 }

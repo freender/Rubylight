@@ -1,9 +1,9 @@
-//! The last played game on the Apple TV's Top Shelf, above Nightjar on the Home Screen, while the
+//! The last played games on the Apple TV's Top Shelf, above Nightjar on the Home Screen, while the
 //! player lets games show outside the app (`nightjar_policy::games_outside`).
 //!
-//! The app leaves the game in a folder it shares with its extension
-//! (`packaging/tvos/NightjarTopShelf.swift`), which tvOS asks for it also while the app is closed.
-//! Selecting it hands over the link to the game's page. Neither link nor name is ever logged.
+//! The app leaves the games in a folder it shares with its extension
+//! (`packaging/tvos/NightjarTopShelf.swift`), which tvOS asks for them also while the app is
+//! closed. Selecting one hands over the link to the game's page. Neither link nor name is ever logged.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Cursor;
@@ -22,13 +22,16 @@ use crate::{console, ios_bridge, pictures, play_link};
 /// How often the launcher looks for a change. The start of a stream does not wait for it.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 
+/// How many games the shelf shows at most.
+const SHOWN: usize = 5;
+
 /// What the shelf holds, as far as this run told it.
 #[derive(Default)]
 pub struct TopShelf {
-    /// The hash of the game, or none for an empty shelf.
+    /// The hash of the games, or none for an empty shelf.
     told: Option<Option<u64>>,
     looked: Option<Instant>,
-    /// Counts what was told, so that a cover that took long to make does not follow a later game.
+    /// Counts what was told, so that covers that took long to make do not follow later games.
     turn: Arc<Mutex<u64>>,
 }
 
@@ -41,9 +44,9 @@ impl TopShelf {
         due
     }
 
-    /// Whether the shelf is to be told `game`, which it does not hold yet.
-    fn tell(&mut self, game: Option<u64>) -> bool {
-        self.told.replace(game) != Some(game)
+    /// Whether the shelf is to be told `games`, which it does not hold yet.
+    fn tell(&mut self, games: Option<u64>) -> bool {
+        self.told.replace(games) != Some(games)
     }
 
     fn clear(&mut self) {
@@ -54,9 +57,9 @@ impl TopShelf {
         }
     }
 
-    fn show(&mut self, game: Game) {
+    fn show(&mut self, games: Vec<Game>) {
         let mut hasher = DefaultHasher::new();
-        game.hash(&mut hasher);
+        games.hash(&mut hasher);
         if !self.tell(Some(hasher.finish())) {
             return;
         }
@@ -66,20 +69,25 @@ impl TopShelf {
             *turn += 1;
             *turn
         };
-        // The cover is read and sized off the main thread: a stream may be starting on it.
+        // The covers are read and sized off the main thread: a stream may be starting on it.
         let made = std::thread::Builder::new()
             .name("top-shelf".into())
             .spawn(move || {
-                let Some((json, image, picture)) = game.entry() else {
-                    return;
-                };
+                let (list, pictures): (Vec<_>, Vec<_>) = games
+                    .iter()
+                    .filter_map(|game| {
+                        let (entry, image, picture) = game.entry()?;
+                        Some((entry, (image, picture)))
+                    })
+                    .unzip();
+                let list = serde_json::Value::from(list).to_string();
                 let turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
-                if *turn == mine && !ios_bridge::show_on_top_shelf(&json, &image, &picture) {
+                if *turn == mine && !ios_bridge::show_on_top_shelf(&list, &pictures) {
                     eprintln!("nightjar: the Top Shelf's folder cannot be written");
                 }
             });
         if let Err(e) = made {
-            eprintln!("nightjar: the Top Shelf was not told the game: {e}");
+            eprintln!("nightjar: the Top Shelf was not told the games: {e}");
             self.told = None;
         }
     }
@@ -119,7 +127,7 @@ impl Game {
 
     /// What the extension reads: the game as JSON, and the name and bytes of its picture. Another
     /// picture has another name, or tvOS would go on showing the one it knows.
-    fn entry(&self) -> Option<(String, String, Vec<u8>)> {
+    fn entry(&self) -> Option<(serde_json::Value, String, Vec<u8>)> {
         let cover = self
             .cover
             .as_ref()
@@ -130,8 +138,8 @@ impl Game {
         let mut hasher = DefaultHasher::new();
         picture.hash(&mut hasher);
         let image = format!("{:016x}.jpg", hasher.finish());
-        let json = serde_json::json!({ "title": self.title, "link": self.link, "image": image });
-        Some((json.to_string(), image, picture))
+        let entry = serde_json::json!({ "title": self.title, "link": self.link, "image": image });
+        Some((entry, image, picture))
     }
 }
 
@@ -150,19 +158,19 @@ fn tile(title: &str) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
-/// The game played last, `Some(None)` when there is none to show. None while that is not known: a
-/// PC with a game played later has no list here yet, as after tvOS cleared the app's caches.
+/// The games played last, the latest first. None while the latest is not known: a PC with a game
+/// played later has no list here yet, as after tvOS cleared the app's caches.
 fn last_played(
     hosts: &[Host],
     recents: &[Recent],
     hidden: &[Favourite],
     store: &Store,
-) -> Option<Option<Game>> {
+) -> Option<Vec<Game>> {
     let sources: Vec<_> = hosts.iter().map(console::Source::of).collect();
-    let shown = console::recently_shown(&sources, recents, &[], hidden, 1).pop();
+    let shown = console::recently_shown(&sources, recents, &[], hidden, SHOWN);
     let unread = recents
         .iter()
-        .take_while(|recent| shown.as_ref().is_none_or(|game| recent.at > game.at))
+        .take_while(|recent| shown.first().is_none_or(|game| recent.at > game.at))
         .any(|recent| {
             hosts.iter().any(|host| {
                 host.record.unique_id == recent.host && host.paired() && host.library().is_none()
@@ -171,10 +179,11 @@ fn last_played(
     if unread {
         return None;
     }
-    Some(shown.and_then(|game| {
+    let games = shown.iter().filter_map(|game| {
         let host = hosts.iter().find(|host| host.id == game.host)?;
-        Game::of(host, &game, store)
-    }))
+        Game::of(host, game, store)
+    });
+    Some(games.collect())
 }
 
 impl crate::App {
@@ -201,8 +210,8 @@ impl crate::App {
         let (recents, hidden) = (&self.launcher.recents, &self.launcher.hidden_games);
         match last_played(&hosts.list, recents, hidden, &self.store) {
             None => {}
-            Some(None) => self.top_shelf.clear(),
-            Some(Some(game)) => self.top_shelf.show(game),
+            Some(games) if games.is_empty() => self.top_shelf.clear(),
+            Some(games) => self.top_shelf.show(games),
         }
     }
 

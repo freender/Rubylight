@@ -1,5 +1,5 @@
-// The Apple TV's Top Shelf: the game Nightjar left in the folder it shares with this extension
-// (ios_bridge/top_shelf.m). Without one tvOS shows the app's own picture.
+// The Apple TV's Top Shelf: the games Nightjar left in the folder it shares with this
+// extension (ios_bridge/top_shelf.m). Without any tvOS shows the app's own picture.
 import Foundation
 import TVServices
 
@@ -28,17 +28,20 @@ final class NightjarTopShelf: TVTopShelfContentProvider {
             NSLog("Nightjar Top Shelf: no shared folder")
             return nil
         }
-        guard let data = try? Data(contentsOf: folder.appendingPathComponent("game.json")),
-              let game = try? JSONDecoder().decode(Game.self, from: data)
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("games.json")),
+              let games = try? JSONDecoder().decode([Game].self, from: data), !games.isEmpty
         else { return nil }
-        let item = TVTopShelfSectionedItem(identifier: game.link.absoluteString)
-        item.title = game.title
-        item.imageShape = .poster
-        let image = folder.appendingPathComponent(game.image)
-        item.setImageURL(image, for: .screenScale1x)
-        item.setImageURL(image, for: .screenScale2x)
-        item.displayAction = TVTopShelfAction(url: game.link)
-        item.playAction = TVTopShelfAction(url: game.link)
-        return TVTopShelfSectionedContent(sections: [TVTopShelfItemCollection(items: [item])])
+        let items = games.map { game in
+            let item = TVTopShelfSectionedItem(identifier: game.link.absoluteString)
+            item.title = game.title
+            item.imageShape = .poster
+            let image = folder.appendingPathComponent(game.image)
+            item.setImageURL(image, for: .screenScale1x)
+            item.setImageURL(image, for: .screenScale2x)
+            item.displayAction = TVTopShelfAction(url: game.link)
+            item.playAction = TVTopShelfAction(url: game.link)
+            return item
+        }
+        return TVTopShelfSectionedContent(sections: [TVTopShelfItemCollection(items: items)])
     }
 }
