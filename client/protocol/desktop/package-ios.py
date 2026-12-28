@@ -472,20 +472,32 @@ def check_binary(binary, arch, platform, simulator, deploy):
             raise RuntimeError(f"{binary.name} dynamically links non-system library: {dep}")
 
 
-def widget_info_plist(info):
+def extension_info_plist(info, name, suffix, extension):
     # Sideloaders issue a separate profile for the extension, under the parent identifier.
     keys = ("CFBundleInfoDictionaryVersion", "CFBundleShortVersionString", "CFBundleVersion",
             "CFBundleSupportedPlatforms", "MinimumOSVersion", "UIDeviceFamily")
     return {
         **{k: v for k, v in info.items() if k in keys or k.startswith("DT")},
-        "CFBundleName": "NightjarWidget",
+        "CFBundleName": name,
         "CFBundleDisplayName": "Nightjar",
-        "CFBundleExecutable": "NightjarWidget",
-        "CFBundleIdentifier": info["CFBundleIdentifier"] + ".widget",
+        "CFBundleExecutable": name,
+        "CFBundleIdentifier": f"{info['CFBundleIdentifier']}.{suffix}",
         "CFBundlePackageType": "XPC!",
         "CFBundleDevelopmentRegion": "en",
-        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+        "NSExtension": extension,
     }
+
+
+def widget_info_plist(info):
+    return extension_info_plist(
+        info, "NightjarWidget", "widget", {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"})
+
+
+def top_shelf_info_plist(info):
+    return extension_info_plist(info, "NightjarTopShelf", "topshelf", {
+        "NSExtensionPointIdentifier": "com.apple.tv-top-shelf",
+        "NSExtensionPrincipalClass": "NightjarTopShelf",
+    })
 
 
 def widget_strings(bundle):
@@ -527,6 +539,38 @@ def build_widget(app, info, sdk, arch):
     ], check=True)
     check_binary(binary, arch, "ios", simulator, deploy)
     subprocess.run(["codesign", "--force", "--sign", "-", str(bundle)], check=True)
+
+
+def write_app_group(path, info):
+    """The entitlement for the folder the app and its Top Shelf share. A sideloader registers the group
+    under its own name only when the binaries ask for one."""
+    group = "group." + info["CFBundleIdentifier"]
+    path.write_bytes(plistlib.dumps({"com.apple.security.application-groups": [group]}))
+    return path
+
+
+def build_top_shelf(app, info, sdk, arch, entitlements):
+    """Build and sign the Top Shelf extension before signing its enclosing app."""
+    bundle = app / "PlugIns/NightjarTopShelf.appex"
+    bundle.mkdir(parents=True)
+    metadata = top_shelf_info_plist(info)
+    (bundle / "Info.plist").write_bytes(plistlib.dumps(metadata, fmt=plistlib.FMT_BINARY))
+    binary = bundle / metadata["CFBundleExecutable"]
+    deploy = info["MinimumOSVersion"]
+    simulator = sdk == "appletvsimulator"
+    target = f"{arch}-apple-tvos{deploy}" + ("-simulator" if simulator else "")
+    # The Simulator reads entitlements from the binary, not from its signature.
+    section = ["-sectcreate", "__TEXT", "__entitlements", str(entitlements)] if simulator else []
+    linker = [part for flag in ["-e", "_NSExtensionMain", *section] for part in ("-Xlinker", flag)]
+    subprocess.run([
+        "xcrun", "--sdk", sdk, "swiftc", "-sdk", output("xcrun", "--sdk", sdk, "--show-sdk-path"),
+        "-target", target, "-application-extension", "-parse-as-library", "-O", "-swift-version", "5",
+        "-module-name", "NightjarTopShelf", *linker,
+        str(DESKTOP / "packaging/tvos/NightjarTopShelf.swift"), "-o", str(binary),
+    ], check=True)
+    check_binary(binary, arch, "tvos", simulator, deploy)
+    subprocess.run(
+        ["codesign", "--force", "--sign", "-", "--entitlements", str(entitlements), str(bundle)], check=True)
 
 
 def copy_licenses(notices, prefix):
@@ -711,11 +755,16 @@ def main():
         with (app / "Info.plist").open("wb") as plist_file:
             plistlib.dump(info, plist_file, fmt=plistlib.FMT_BINARY)
 
+        entitlements = []
         if platform == "ios":
             build_widget(app, info, sdk, args.arch)
+        else:
+            group = write_app_group(work / "app-group.entitlements", info)
+            build_top_shelf(app, info, sdk, args.arch, group)
+            entitlements = ["--entitlements", str(group)]
 
         # Ad-hoc sign Nightjar.app (required for Apple Silicon Simulator; sideloaders re-sign .ipa).
-        subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", *entitlements, str(app)], check=True)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
 
         ipa_path = work / f"Nightjar-{version}-{platform}-{args.arch}.ipa"

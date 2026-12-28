@@ -68,6 +68,16 @@ mod ffi {
         );
     }
 
+    #[cfg(target_os = "tvos")]
+    unsafe extern "C" {
+        pub fn nj_tv_top_shelf_show(
+            game: *const c_char,
+            image: *const c_char,
+            picture: *const u8,
+            len: usize,
+        ) -> bool;
+    }
+
     unsafe extern "C" {
         pub fn nj_ios_on_main(work: extern "C" fn());
         pub fn nj_ios_watch_pads(moved: extern "C" fn());
@@ -1076,6 +1086,20 @@ pub fn show_in_search(games: &str) {
     #[cfg(not(any(target_os = "ios", target_os = "tvos")))]
     {
         let _ = games;
+    }
+}
+
+/// Shows a game on the Apple TV's Top Shelf in place of the one before: JSON of
+/// `{"title", "link", "image"}`, where `image` names the file `picture` is kept in. False when the
+/// app was signed without the folder it shares with its extension.
+#[cfg(target_os = "tvos")]
+pub fn show_on_top_shelf(game: &str, image: &str, picture: &[u8]) -> bool {
+    let (Ok(game), Ok(image)) = (std::ffi::CString::new(game), std::ffi::CString::new(image)) else {
+        return false;
+    };
+    // SAFETY: NUL-terminated strings and a live slice, all read before the call returns.
+    unsafe {
+        ffi::nj_tv_top_shelf_show(game.as_ptr(), image.as_ptr(), picture.as_ptr(), picture.len())
     }
 }
 
