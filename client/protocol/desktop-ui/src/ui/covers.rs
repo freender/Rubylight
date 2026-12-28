@@ -114,6 +114,12 @@ pub(super) fn tile_colors(hue: usize) -> (Color32, Color32) {
     HUES[hue % HUES.len()]
 }
 
+/// The two ends of the gradient on the tile of `title`, for a picture of it outside the app.
+pub fn tile_ends(title: &str) -> (Color32, Color32) {
+    use nightjar_policy::tile::{tile_pair, title_hash};
+    tile_colors(tile_pair(title_hash(title)))
+}
+
 /// What stands on the tile of an app that is no game, over its name.
 fn tile_icon(title: &str) -> Option<Icon> {
     let title = title.trim().to_lowercase();

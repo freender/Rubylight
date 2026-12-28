@@ -33,11 +33,32 @@ bool nj_tv_top_shelf_show(const char *game, const char *image, const uint8_t *pi
                                                      error:NULL];
         NSData *art = [NSData dataWithBytes:picture length:len];
         NSData *json = [NSData dataWithBytes:game length:strlen(game)];
-        if (![art writeToURL:[folder URLByAppendingPathComponent:name] atomically:YES] ||
-            ![json writeToURL:[folder URLByAppendingPathComponent:@"game.json"] atomically:YES]) {
+        NSURL *file = [folder URLByAppendingPathComponent:@"game.json"];
+        NSURL *poster = [folder URLByAppendingPathComponent:name];
+        // Mostly the game is still the one an earlier run left.
+        if ([json isEqualToData:[NSData dataWithContentsOfURL:file]] &&
+            [NSFileManager.defaultManager fileExistsAtPath:poster.path]) {
+            return true;
+        }
+        if (![art writeToURL:poster atomically:YES] || ![json writeToURL:file atomically:YES]) {
             return false;
+        }
+        NSArray<NSString *> *files = [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:NULL];
+        for (NSString *old in files) {
+            if (![old isEqualToString:name] && ![old isEqualToString:@"game.json"]) {
+                [NSFileManager.defaultManager removeItemAtURL:[folder URLByAppendingPathComponent:old] error:NULL];
+            }
         }
         [TVTopShelfContentProvider topShelfContentDidChange];
         return true;
+    }
+}
+
+void nj_tv_top_shelf_clear(void) {
+    @autoreleasepool {
+        NSURL *folder = nj_tv_top_shelf_folder();
+        if (folder && [NSFileManager.defaultManager removeItemAtURL:folder error:NULL]) {
+            [TVTopShelfContentProvider topShelfContentDidChange];
+        }
     }
 }

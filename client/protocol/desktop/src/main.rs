@@ -52,6 +52,7 @@ mod power;
 mod queued_event;
 mod self_update;
 mod startup;
+mod top_shelf;
 mod tray;
 mod ui_feedback;
 mod update_check;
@@ -200,6 +201,8 @@ struct App {
     link_page: Option<play_link::LinkPage>,
     /// What the device's own search was told of the games (iPhone and iPad).
     spotlight: games_outside::Spotlight,
+    /// What the Apple TV's Top Shelf was told.
+    top_shelf: top_shelf::TopShelf,
     /// What `nightjar json` asks this window.
     control: control_channel::Desk,
     #[cfg(feature = "demo-library")]
@@ -1389,6 +1392,7 @@ fn init_app_inner(
         links,
         link_page: None,
         spotlight: games_outside::Spotlight::default(),
+        top_shelf: top_shelf::TopShelf::default(),
         control,
         #[cfg(feature = "demo-library")]
         demo: demo_driver::start(waker.clone()),
