@@ -69,7 +69,7 @@ impl crate::App {
 
     pub(crate) fn phone_step(&mut self) {
         use crate::ios_bridge::launcher;
-        use crate::ui::Dialog;
+        use crate::ui::{Dialog, EdgeSwipe};
 
         let status = match self.streaming.as_ref() {
             Some((stream, _)) if stream.network_lost => Status::Reconnecting,
@@ -93,7 +93,7 @@ impl crate::App {
         self.phone_status(status);
         let ready = !self.launch_pending() && !self.launcher.locked();
         let back = ready
-            && self.launcher.screen != self.launcher.root()
+            && self.launcher.leads_back(&self.gui.ctx)
             && matches!(self.launcher.dialog, Dialog::None)
             && !self.launcher.controllers_captured()
             && !self.gui.ctx.text_edit_focused();
@@ -101,8 +101,17 @@ impl crate::App {
             && matches!(self.launcher.dialog, Dialog::GameMenu { .. })
             && self.launcher.uses_touch_menus();
         let view = launcher::update(self.window, back, menu);
-        if view.went_back && back {
+        let follows = back && self.launcher.follows_swipe(&self.gui.ctx);
+        let swipe = view.swipe.filter(|_| back).map(|swipe| match swipe {
+            launcher::Swipe::Moved(along) => EdgeSwipe::Moved(along),
+            launcher::Swipe::Back => EdgeSwipe::Back,
+            launcher::Swipe::Stays => EdgeSwipe::Stays,
+        });
+        if swipe == Some(EdgeSwipe::Back) && !follows {
             self.gui.queue_launcher_nav(egui::Key::Escape);
+        }
+        self.launcher.edge_swipe(swipe.filter(|_| follows));
+        if swipe.is_some() {
             self.gui.ctx.request_repaint();
         }
         let scale = text_scale(view.body, view.width, view.height);

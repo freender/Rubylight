@@ -165,6 +165,18 @@ impl Painted {
         ctx.graphics_mut(|g| g.entry(self.layer).transform_range(self.from, self.to, by));
     }
 
+    pub(super) fn shapes(self, ctx: &Context) -> Vec<ClippedShape> {
+        ctx.graphics(|g| {
+            let list = g.get(self.layer).map(|l| l.all_entries());
+            list.into_iter()
+                .flatten()
+                .take(self.to.0)
+                .skip(self.from.0)
+                .cloned()
+                .collect()
+        })
+    }
+
     /// Nothing of it shows below `y`.
     pub(super) fn cut_below(self, ctx: &Context, y: f32) {
         ctx.graphics_mut(|g| {

@@ -91,25 +91,34 @@ fn phone_scrolled(all_games: bool) -> (Frames, Rect) {
     (f, name)
 }
 
-fn touch(finger: u64, phase: egui::TouchPhase, pos: Pos2) -> egui::Event {
-    egui::Event::Touch {
-        device_id: egui::TouchDeviceId(0),
-        id: egui::TouchId(finger),
-        phase,
-        pos,
-        force: None,
+/// A finger in from the edge by half the window, which then lifts.
+fn swipe(f: &mut Frames, end: EdgeSwipe) {
+    for step in 1..=5 {
+        f.l.edge_swipe(Some(EdgeSwipe::Moved(step as f32 / 10.0)));
+        f.frame(vec![]);
     }
+    f.l.edge_swipe(Some(end));
+    f.frame(vec![]);
+    for _ in 0..8 {
+        f.frame(vec![]);
+    }
+    f.settle();
 }
 
-/// One finger from `from` to `to` in a few steps.
-fn swipe(f: &mut Frames, from: Pos2, to: Pos2) {
-    f.frame(vec![touch(1, egui::TouchPhase::Start, from)]);
-    for step in 1..=4 {
-        let at = from.lerp(to, step as f32 / 4.0);
-        f.frame(vec![touch(1, egui::TouchPhase::Move, at)]);
-    }
-    f.frame(vec![touch(1, egui::TouchPhase::End, to)]);
-    f.settle();
+/// The open game's name.
+fn title_of(f: &Frames) -> String {
+    let Screen::Game { app, .. } = f.l.screen else {
+        panic!("no game's page: {:?}", f.l.screen);
+    };
+    let library = f.hosts.list[0].library().expect("a library");
+    let game = library.games.iter().find(|g| g.app_id == app);
+    game.expect("the game").title.clone()
+}
+
+/// Where `text` is painted, in the order it is.
+fn lefts(f: &Frames, text: &str) -> Vec<f32> {
+    let named = f.placed.iter().filter(|(t, ..)| t == text);
+    named.map(|p| p.1.left()).collect()
 }
 
 /// A tap moves no focus, which stays on the stage at the top: Back still returns to the cover tapped,
@@ -123,7 +132,7 @@ fn back_from_a_tapped_game_leaves_the_page_where_it_was() {
         f.click_at(cover.center(), egui::PointerButton::Primary);
         assert!(matches!(f.l.screen, Screen::Game { .. }));
         if swiped {
-            swipe(&mut f, pos2(4.0, 500.0), pos2(200.0, 520.0));
+            swipe(&mut f, EdgeSwipe::Back);
         } else {
             let back = back_rect(&f).expect("Back").center();
             f.click_at(back, egui::PointerButton::Primary);
@@ -140,38 +149,103 @@ fn back_from_a_tapped_game_leaves_the_page_where_it_was() {
     }
 }
 
-/// Only a swipe in from the left edge goes back, and only on an iPhone or iPad.
+/// The page goes with the finger over the one before it, and nothing changes until the finger lifts.
 #[test]
-fn only_a_swipe_from_the_left_edge_goes_back() {
+fn a_swiped_page_follows_the_finger_over_the_page_before() {
+    let (mut f, cover) = phone_scrolled(false);
+    let behind = f.placed.clone();
+    f.click_at(cover.center(), egui::PointerButton::Primary);
+    f.settle();
+    let game = f.l.screen;
+    let title = title_of(&f);
+    let at = *lefts(&f, &title).last().expect("the game's title");
+    let hidden = behind
+        .iter()
+        .find(|(t, ..)| t.starts_with("Game ") && *t != title && lefts(&f, t).is_empty())
+        .expect("a game only Home shows");
+    for along in [0.25, 0.5, 0.1] {
+        f.l.edge_swipe(Some(EdgeSwipe::Moved(along)));
+        f.frame(vec![]);
+        let now = *lefts(&f, &title).last().expect("the game's title");
+        assert!((now - at - along * 390.0).abs() < 0.5, "{along}: {now}");
+        let beneath = lefts(&f, &hidden.0)[0];
+        let off = -0.3 * (1.0 - along) * 390.0;
+        assert!(
+            (beneath - hidden.1.left() - off).abs() < 0.5,
+            "{along}: {beneath}"
+        );
+        assert_eq!(f.l.screen, game);
+    }
+    f.l.edge_swipe(Some(EdgeSwipe::Stays));
+    for _ in 0..10 {
+        f.frame(vec![]);
+    }
+    assert_eq!(f.l.screen, game, "let go early");
+    assert_eq!(lefts(&f, &title).last(), Some(&at), "back in its place");
+    assert!(lefts(&f, &hidden.0).is_empty(), "nothing beneath it");
+}
+
+/// Back runs as the finger lifts: the page before takes presses while the old one still slides away.
+#[test]
+fn a_swiped_page_slides_away_over_the_page_before() {
     let (mut f, cover) = phone_scrolled(false);
     f.click_at(cover.center(), egui::PointerButton::Primary);
-    let game = f.l.screen;
-    assert!(matches!(game, Screen::Game { .. }));
-    for (what, from, to) in [
-        ("from the middle", pos2(150.0, 500.0), pos2(350.0, 500.0)),
-        ("too short", pos2(4.0, 500.0), pos2(40.0, 500.0)),
-        ("a scroll", pos2(4.0, 700.0), pos2(80.0, 300.0)),
-    ] {
-        swipe(&mut f, from, to);
-        assert_eq!(f.l.screen, game, "{what}");
-    }
-    let (from, to) = (pos2(4.0, 500.0), pos2(200.0, 500.0));
-    f.frame(vec![touch(1, egui::TouchPhase::Start, from)]);
-    f.frame(vec![touch(2, egui::TouchPhase::Start, pos2(200.0, 300.0))]);
-    f.frame(vec![touch(1, egui::TouchPhase::End, to)]);
-    f.frame(vec![touch(2, egui::TouchPhase::End, to)]);
-    assert_eq!(f.l.screen, game, "two fingers");
-    let middle = pos2(200.0, 300.0);
-    f.frame(vec![touch(2, egui::TouchPhase::Start, middle)]);
-    swipe(&mut f, from, to);
-    assert_eq!(f.l.screen, game, "the middle finger landed first");
-    f.frame(vec![touch(2, egui::TouchPhase::Cancel, middle)]);
-    f.l.ios = false;
-    swipe(&mut f, from, to);
-    assert_eq!(f.l.screen, game, "not an iPhone");
-    f.l.ios = true;
-    swipe(&mut f, from, to);
+    f.settle();
+    let title = title_of(&f);
+    f.l.edge_swipe(Some(EdgeSwipe::Moved(0.4)));
+    f.frame(vec![]);
+    f.l.edge_swipe(Some(EdgeSwipe::Back));
+    f.frame(vec![]);
     assert_eq!(f.l.screen, Screen::Home);
+    f.frame(vec![]);
+    let leaves = *lefts(&f, &title).last().expect("the old page");
+    assert!(leaves > 0.4 * 390.0, "{leaves}");
+    for _ in 0..8 {
+        f.frame(vec![]);
+    }
+    assert!(lefts(&f, &title).iter().all(|x| *x < 390.0), "it is gone");
+}
+
+/// A flick lifts before the page has moved. A gesture that ends without a word lets go of the page, and so
+/// does a dialog. With reduced motion the page stands still, and the swipe is Escape as it ends.
+#[test]
+fn a_swipe_ends_with_a_flick_a_dialog_or_the_gesture() {
+    let (mut f, cover) = phone_scrolled(false);
+    f.click_at(cover.center(), egui::PointerButton::Primary);
+    f.settle();
+    let game = f.l.screen;
+    let title = title_of(&f);
+    let at = lefts(&f, &title);
+    for dialog in [false, true] {
+        f.l.edge_swipe(Some(EdgeSwipe::Moved(0.5)));
+        f.frame(vec![]);
+        assert_ne!(lefts(&f, &title), at);
+        if dialog {
+            f.l.message("Title", "Text");
+            assert!(!f.l.follows_swipe(&f.ctx));
+        } else {
+            f.l.edge_swipe(None);
+        }
+        for _ in 0..10 {
+            f.frame(vec![]);
+        }
+        assert_eq!(f.l.screen, game);
+        assert_eq!(lefts(&f, &title)[0], at[0], "dialog {dialog}");
+    }
+    f.l.dialog = Dialog::None;
+    f.settle();
+    f.l.settings.reduce_motion = ReduceMotion::Reduce;
+    f.settle();
+    assert!(!f.l.follows_swipe(&f.ctx));
+    f.l.edge_swipe(Some(EdgeSwipe::Moved(0.5)));
+    f.frame(vec![]);
+    assert_eq!(lefts(&f, &title), at, "reduced motion");
+    f.l.settings.reduce_motion = ReduceMotion::Full;
+    f.settle();
+    f.l.edge_swipe(Some(EdgeSwipe::Back));
+    f.frame(vec![]);
+    assert_eq!(f.l.screen, Screen::Home, "a flick");
+    assert!(!f.l.leads_back(&f.ctx), "a first page has no way back");
 }
 
 /// In a section of the settings the swipe goes to their list, and from a PC's list on to the page before.
@@ -179,7 +253,6 @@ fn only_a_swipe_from_the_left_edge_goes_back() {
 fn a_swipe_in_a_settings_section_goes_back_to_the_list() {
     let (mut f, _) = phone_scrolled(false);
     let host = f.hosts.list[0].id;
-    let (from, to) = (pos2(4.0, 500.0), pos2(200.0, 500.0));
     for screen in [Screen::Settings, Screen::HostSettings(host)] {
         f.l.go(Screen::Home);
         f.settle();
@@ -188,10 +261,10 @@ fn a_swipe_in_a_settings_section_goes_back_to_the_list() {
         f.l.settings_view.page_open = true;
         f.settle();
         assert!(f.l.section_over_list(), "{screen:?}");
-        swipe(&mut f, from, to);
+        swipe(&mut f, EdgeSwipe::Back);
         assert_eq!(f.l.screen, screen);
         assert!(!f.l.settings_view.page_open, "{screen:?}: the list");
-        swipe(&mut f, from, to);
+        swipe(&mut f, EdgeSwipe::Back);
         let then = match screen {
             Screen::Settings => Screen::Settings,
             _ => Screen::Home,
@@ -205,7 +278,7 @@ fn a_swipe_in_a_settings_section_goes_back_to_the_list() {
     f.l.settings_view.page_linked = true;
     f.settle();
     assert!(f.l.section_over_list());
-    swipe(&mut f, from, to);
+    swipe(&mut f, EdgeSwipe::Back);
     assert_eq!(f.l.screen, Screen::Home, "a link skips the list");
 }
 

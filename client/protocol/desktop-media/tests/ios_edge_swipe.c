@@ -11,6 +11,8 @@ int main(void) {
     assert(nj_edge_back(solo, 390, 13, 3, 500));
     assert(!nj_edge_back(solo, 390, -80, 5, 600));
     assert(!nj_edge_back(solo, 390, 70, 90, 600));
+    assert(nj_edge_back(solo, 390, 200, 5, -100));
+    assert(!nj_edge_back(solo, 390, 200, 5, -500));
 
     // Simultaneous fingers, a held finger then an edge touch, or a second tap mid-swipe.
     assert(!nj_edge_back(nj_edge_single(false, true, 2), 390, 80, 0, 0));

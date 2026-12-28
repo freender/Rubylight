@@ -6,12 +6,15 @@ extern UIWindow *nj_ios_active_window(void *ui_window);
 extern bool nj_ios_text_field_editing(void *ui_window);
 
 enum { NJSheetUnavailable = -3, NJSheetDismissed = -2, NJSheetPending = -1 };
+// As in launcher.rs.
+typedef NS_ENUM(int32_t, NJSwipe) { NJSwipeNone, NJSwipeMoved, NJSwipeBack, NJSwipeStays };
 
 @interface NJPhoneLauncher : NSObject <UIAdaptivePresentationControllerDelegate, UIGestureRecognizerDelegate>
 @property(nonatomic, strong) UIScreenEdgePanGestureRecognizer *edge;
 @property(nonatomic, strong) UITapGestureRecognizer *contacts;
 @property(nonatomic, assign) BOOL singleFinger;
-@property(nonatomic, assign) BOOL wentBack;
+@property(nonatomic, assign) NJSwipe swipe;
+@property(nonatomic, assign) CGFloat along;
 @property(nonatomic, copy) UIContentSizeCategory textSize;
 @property(nonatomic, assign) CGFloat body;
 @property(nonatomic, strong) UIAlertController *sheet;
@@ -33,7 +36,7 @@ enum { NJSheetUnavailable = -3, NJSheetDismissed = -2, NJSheetPending = -1 };
         self.edge = nil;
         self.contacts = nil;
         self.singleFinger = NO;
-        self.wentBack = NO;
+        self.swipe = NJSwipeNone;
     }
     if (!view || self.edge) return;
     // The edge recognizer ignores later fingers. Observe new contacts across
@@ -72,13 +75,26 @@ enum { NJSheetUnavailable = -3, NJSheetDismissed = -2, NJSheetPending = -1 };
 }
 
 - (void)swiped:(UIScreenEdgePanGestureRecognizer *)edge {
-    if (edge != self.edge || edge.state != UIGestureRecognizerStateEnded) return;
+    if (edge != self.edge) return;
     CGPoint delta = [edge translationInView:edge.view];
     CGFloat direction = edge.edges == UIRectEdgeRight ? -1 : 1;
     CGFloat distance = delta.x * direction;
-    CGFloat speed = [edge velocityInView:edge.view].x * direction;
-    if (nj_edge_back(self.singleFinger, edge.view.bounds.size.width, distance, delta.y, speed)) {
-        self.wentBack = YES;
+    CGFloat width = edge.view.bounds.size.width;
+    switch (edge.state) {
+    case UIGestureRecognizerStateBegan:
+    case UIGestureRecognizerStateChanged:
+        self.swipe = NJSwipeMoved;
+        self.along = width > 0 ? fmax(distance / width, 0) * direction : 0;
+        break;
+    case UIGestureRecognizerStateEnded: {
+        CGFloat speed = [edge velocityInView:edge.view].x * direction;
+        self.swipe = nj_edge_back(self.singleFinger, width, distance, delta.y, speed)
+            ? NJSwipeBack : NJSwipeStays;
+        break;
+    }
+    default:
+        self.swipe = NJSwipeStays;
+        break;
     }
 }
 
@@ -106,7 +122,7 @@ static NJPhoneLauncher *phoneLauncher(void) {
     return launcher;
 }
 
-bool nj_ios_launcher_update(void *ui_window, bool back, bool keep_menu, float sizes[3]) {
+int32_t nj_ios_launcher_update(void *ui_window, bool back, bool keep_menu, float sizes[4]) {
     @autoreleasepool {
         NJPhoneLauncher *phone = phoneLauncher();
         UIView *view = nj_ios_active_window(ui_window).rootViewController.view;
@@ -122,9 +138,12 @@ bool nj_ios_launcher_update(void *ui_window, bool back, bool keep_menu, float si
         sizes[0] = (float)phone.body;
         sizes[1] = (float)safe.size.width;
         sizes[2] = (float)safe.size.height;
-        BOOL wentBack = phone.wentBack;
-        phone.wentBack = NO;
-        return wentBack;
+        sizes[3] = (float)phone.along;
+        // A second finger lets go of the page while the first is still down.
+        NJSwipe swipe = phone.swipe;
+        if (swipe == NJSwipeMoved && !phone.singleFinger) swipe = NJSwipeStays;
+        if (swipe != NJSwipeMoved) phone.swipe = NJSwipeNone;
+        return swipe;
     }
 }
 
