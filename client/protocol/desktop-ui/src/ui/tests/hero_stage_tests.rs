@@ -1381,6 +1381,15 @@ fn a_tvs_home_slides_between_its_row_and_all_games() {
 fn a_tvs_first_screen_names_its_game_in_the_middle() {
     let mut f = on_an_apple_tv();
     f.l.slides = true;
+    // All but the first have no wide art, and every other one of those no cover either.
+    let pc = &mut f.hosts.list[0];
+    let apps: Vec<i32> = pc.hero_art.keys().copied().collect();
+    for (n, app) in apps.into_iter().filter(|&app| app != HERO_APP).enumerate() {
+        Arc::make_mut(&mut pc.hero_art).insert(app, Art::Missing);
+        if n % 2 == 0 {
+            Arc::make_mut(&mut pc.art).insert(app, Art::Missing);
+        }
+    }
     rest(&mut f);
     for n in 0..7 {
         (0..4).for_each(|_| rest(&mut f));
@@ -1403,9 +1412,10 @@ fn a_tvs_first_screen_names_its_game_in_the_middle() {
             .filter(|rect| rect.height() > 24.0)
             .map(|rect| rect.center().x)
             .collect();
-        assert_eq!(middles.len(), 1, "{name}: {middles:?}");
+        // The tile of a game without a cover says its name too.
+        let middle = f.size.x / 2.0;
         assert!(
-            (middles[0] - f.size.x / 2.0).abs() < 4.0,
+            middles.iter().any(|x| (x - middle).abs() < 4.0),
             "{name}: {middles:?}"
         );
         shoot_page(&mut f, &format!("middle-{n}"));
