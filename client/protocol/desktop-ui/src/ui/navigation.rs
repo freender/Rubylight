@@ -892,7 +892,7 @@ impl Launcher {
             _ => false,
         };
         if self.screen == Screen::Home && self.slides_row > 0.0 {
-            return !self.slides_down();
+            return !self.slides_down() && !self.bar_up;
         }
         first && !(self.lets_bar_slide() && self.page_scrolled >= 1.0)
     }

@@ -301,8 +301,8 @@ impl Launcher {
     /// it, the page and its focus ring under it.
     pub(super) fn paint_ground(&self, page: &Ui) {
         let ctx = page.ctx();
-        // Nothing passes beneath a bar that goes with the page.
-        if frame::bar_slides(ctx) {
+        // Nothing passes beneath a bar that goes with the page or is not there.
+        if frame::bar_slides(ctx) || self.bar_waits() {
             return;
         }
         let end = ground_end(ctx);
@@ -338,6 +338,7 @@ impl Launcher {
         if form == Form::Phone {
             return;
         }
+        self.keep_bar_up();
         let (left, right) = frame::margins(&ctx);
         let band = frame::bar_band(&ctx);
         let bar = Rect::from_min_max(
@@ -366,6 +367,11 @@ impl Launcher {
     /// How far the bar is up with the page. It keeps its place over the page's first row wherever that is, so
     /// Up never finds it before a row in between.
     fn bar_slid(&self, ctx: &egui::Context) -> f32 {
+        let hidden = (1.0 - self.bar_shown(ctx)) * frame::bar_end(ctx);
+        hidden + self.bar_scrolled(ctx)
+    }
+
+    fn bar_scrolled(&self, ctx: &egui::Context) -> f32 {
         if self.screen == Screen::Home && self.slides_row > 0.0 {
             // It stays over the row of games and goes with that.
             (self.page_scrolled - self.slides_row).max(0.0)

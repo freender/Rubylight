@@ -1364,7 +1364,7 @@ fn slides_down_and_back(wide: bool) {
     let last_played = f.l.hero.clone().expect("a game");
     shoot_page(&mut f, &shot("home"));
     // The bar is over Play, the buttons beside it.
-    assert!(go(&mut f, Key::ArrowUp).starts_with("top-"));
+    assert_eq!(go(&mut f, Key::ArrowUp), "top-Games");
     assert_eq!(go(&mut f, Key::ArrowDown), play);
     assert_eq!(go(&mut f, Key::ArrowLeft), "hero-star");
     shoot_page(&mut f, &shot("star"));
@@ -1608,7 +1608,7 @@ fn a_sliding_homes_game_page_goes_down_to_its_rows_and_back() {
     assert!(matches!(f.l.screen, Screen::Game { .. }));
     assert_eq!(f.l.page_scrolled, 0.0);
     shoot_page(&mut f, "page-ready");
-    assert!(go(&mut f, Key::ArrowUp).starts_with("top-"));
+    assert_eq!(go(&mut f, Key::ArrowUp), "top-Games");
     assert_eq!(go(&mut f, Key::ArrowDown), play);
     assert_eq!(go(&mut f, Key::ArrowLeft), "hero-star");
     assert_eq!(go(&mut f, Key::ArrowRight), play);
@@ -2582,4 +2582,70 @@ fn a_note_that_comes_while_at_the_games_waits_for_the_first_screen() {
     assert!(!shows(&f, "TV wants to pair"));
     assert_eq!(go(&mut f, Key::ArrowUp), "hero-play");
     assert!(shows(&f, "TV wants to pair"), "{:?}", f.drawn);
+}
+
+/// Showcase's bar is over the window's top until Up from Play brings it, on Home and on a game's page. Down and
+/// Back send it off again; a menu opened there keeps it.
+#[test]
+fn showcases_bar_comes_when_the_focus_goes_up_to_it() {
+    let bar = Id::unique(("nav", "Games"));
+    let play = "hero-play";
+    for page in [false, true] {
+        let mut f = sliding_home(true);
+        let hidden = |f: &Frames| rect_of(f, bar).bottom() < 0.0;
+        if page {
+            go(&mut f, Key::ArrowDown);
+            go(&mut f, Key::Enter);
+            assert!(matches!(f.l.screen, Screen::Game { .. }));
+        }
+        assert_eq!(f.l.focused_key.as_deref(), Some(play));
+        assert!(hidden(&f), "{page}");
+        shoot_page(&mut f, &format!("bar-hidden-{page}"));
+
+        assert_eq!(go(&mut f, Key::ArrowUp), "top-Games");
+        assert_eq!(rect_of(&f, bar).top(), frame::bar_band(&f.ctx).min);
+        shoot_page(&mut f, &format!("bar-shown-{page}"));
+        assert!(go(&mut f, Key::ArrowRight).starts_with("top-"));
+        assert!(!hidden(&f));
+        assert_eq!(go(&mut f, Key::ArrowDown), play);
+        assert!(hidden(&f), "{page}: Down");
+
+        go(&mut f, Key::ArrowUp);
+        assert!(!f.l.on_first_page(), "{page}: Back stays in the app");
+        assert_eq!(go(&mut f, Key::Escape), play);
+        assert!(hidden(&f), "{page}: Back");
+        assert_eq!(f.l.on_first_page(), !page);
+
+        f.l.restore_key = Some("top-pc".into());
+        settled(&mut f);
+        go(&mut f, Key::Enter);
+        assert!(!matches!(f.l.dialog, Dialog::None));
+        assert!(!hidden(&f), "{page}: a menu");
+        assert_eq!(go(&mut f, Key::Escape), "top-pc");
+        go(&mut f, Key::ArrowDown);
+        for _ in 0..2 {
+            go(&mut f, Key::ArrowDown);
+            assert!(hidden(&f), "{page}: further down");
+        }
+        shoot_page(&mut f, &format!("bar-hidden-down-{page}"));
+    }
+}
+
+/// Every other page keeps its bar.
+#[test]
+fn the_bar_stays_on_pages_beside_showcase() {
+    let mut f = sliding_home(true);
+    for screen in [Screen::Hosts, Screen::Settings] {
+        f.l.open(screen);
+        settled(&mut f);
+        let bar = rect_of(&f, Id::unique(("nav", "Games")));
+        assert_eq!(bar.top(), frame::bar_band(&f.ctx).min);
+    }
+}
+
+/// The name and Play are at the same height over wide cards and over covers.
+#[test]
+fn showcases_play_stays_when_the_cards_change() {
+    let at = |wide| rect_of(&sliding_home(wide), Id::unique("hero-play"));
+    assert_eq!(at(true), at(false));
 }

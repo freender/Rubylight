@@ -38,6 +38,13 @@ const NOTE_W: f32 = 560.0;
 /// How many wide cards stand side by side.
 const WIDE_CARDS: f32 = 4.0;
 
+/// The marks that there is more over or under a screen.
+pub(in crate::ui) const MORE: f32 = 16.0;
+
+fn on_bar(key: &str) -> bool {
+    key.starts_with("top-")
+}
+
 /// What the first screen shows of its game.
 pub(in crate::ui) struct Lead {
     pub status: Option<Line>,
@@ -137,6 +144,64 @@ impl Launcher {
             && self.slides_row > 0.0
     }
 
+    /// Whether the bar is out of the window until the focus goes up to it: on Showcase's Home and game pages.
+    pub(in crate::ui) fn bar_waits(&self) -> bool {
+        self.showcase_shows() || self.game_slides()
+    }
+
+    /// The focus on the bar brings it, and a menu opened there keeps it.
+    pub(in crate::ui) fn keep_bar_up(&mut self) {
+        let goes = self.restore_key.as_deref().is_some_and(on_bar);
+        let menu = self.bar_up && !matches!(self.dialog, Dialog::None);
+        self.bar_up = goes || menu || self.on_bar();
+    }
+
+    fn on_bar(&self) -> bool {
+        self.focused_key.as_deref().is_some_and(on_bar)
+    }
+
+    /// How much of the bar is in the window, 0 to 1.
+    pub(in crate::ui) fn bar_shown(&self, ctx: &egui::Context) -> f32 {
+        let up = self.bar_up || !self.bar_waits();
+        spring::glide(ctx, Id::unique("bar-shown"), f32::from(u8::from(up)))
+    }
+
+    /// The way between the bar and the buttons under it. Up goes to the current destination, for the bar is
+    /// not there yet to choose from; Down goes to Play, for what lies straight below may be a game.
+    pub(in crate::ui) fn bar_moves(&mut self, ui: &Ui) {
+        let on_buttons = self
+            .focused_key
+            .as_deref()
+            .is_some_and(|key| key.starts_with(HERO));
+        if self.on_bar() && self.slides_go(ui, Key::ArrowDown) {
+            self.slides_buttons();
+        } else if on_buttons && self.slides_go(ui, Key::ArrowUp) {
+            self.restore_key = Some(chrome::Place::Games.focus_key());
+        }
+    }
+
+    /// Back on the bar of such a page. False where the focus is not there.
+    pub(in crate::ui) fn bar_back(&mut self) -> bool {
+        let there = self.bar_waits() && self.on_bar();
+        if there {
+            self.slides_buttons();
+        }
+        there
+    }
+
+    /// The mark at the window's top for the bar over it, as far there as `shown` says.
+    pub(in crate::ui) fn bar_mark(&self, ui: &Ui, shown: f32) {
+        let ctx = ui.ctx();
+        let window = ctx.content_rect();
+        let at = pos2(
+            window.center().x,
+            window.top() + frame::bar_band(ctx).min + MORE / 2.0,
+        );
+        let rect = Rect::from_center_size(at, Vec2::splat(MORE));
+        let ink = ON_SURFACE_VARIANT.gamma_multiply(shown * (1.0 - self.bar_shown(ctx)));
+        ui.painter().extend(icons::shapes(Icon::Up, rect, ink));
+    }
+
     /// Whether Home slides: in Showcase, with a game to show.
     pub(super) fn home_slides(&self, data: &HomeData) -> bool {
         self.showcase() && data.hero.is_some() && !data.library.shown().is_empty()
@@ -186,21 +251,24 @@ impl Launcher {
         self.keep_row_focus(ui, &mine);
         let caption = Caption::for_row(mine.iter().map(|item| item.badge));
         let wide = self.settings.home_wide_cards;
+        let cover = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
+        let cover = vec2(cover, cover_height(cover) + caption.height());
         let size = if wide {
             let gaps = POSTER_GAP * (WIDE_CARDS - 1.0);
             let width = ((ui.available_width() - gaps) / WIDE_CARDS).floor();
             vec2(width, wide_height(width))
         } else {
-            let width = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
-            vec2(width, cover_height(width) + caption.height())
+            cover
         };
         // Where the heading of the row stands in the window: on its own screen, and on the first one.
         let foot = if wide { WIDE_FOOT } else { ROW_FOOT };
-        let rests = frame::page_rect(&ctx).height() - foot - size.y - shelves::HEAD_H;
+        let page = frame::page_rect(&ctx).height() - shelves::HEAD_H;
+        let rests = page - foot - size.y;
         let peeks = (window.height() * PEEK).max(rests + 1.0);
         // The name stays in the window until all games push it out.
-        // A low row leaves more room over it than Play has under the name.
-        let name_foot = (rests - NAME_GAP).min(peeks - PLAY_ROOM);
+        // It is where covers have room for it, so the choice of cards does not move it.
+        let over_covers = page - ROW_FOOT - cover.y;
+        let name_foot = (rests.min(over_covers) - NAME_GAP).min(peeks - PLAY_ROOM);
         // What a PC has to say stands under Play, where the row peeks in: that is a screen further down then.
         let notes = self.slides_notes(ui, view, window.top() - top);
         let notes_foot = if frame::runs_under_hints(&ctx) {
@@ -255,10 +323,8 @@ impl Launcher {
         let first_game = mine.first().map(|item| item.key.clone());
         let on_note = self.on_note();
         let note = self.note_key(view).filter(|_| noted);
-        if on(&before, "top-") && self.slides_go(ui, Key::ArrowDown) {
-            // What lies straight below the bar's end is a game, not Play.
-            self.slides_buttons();
-        } else if on(&before, HERO) && self.slides_go(ui, Key::ArrowDown) {
+        self.bar_moves(ui);
+        if on(&before, HERO) && self.slides_go(ui, Key::ArrowDown) {
             self.restore_key = note.map(str::to_owned).or(first_game);
         } else if on_note && self.leaves_card && self.slides_go(ui, Key::ArrowDown) {
             self.restore_key = first_game;
@@ -282,6 +348,7 @@ impl Launcher {
                 }
             }
         });
+        self.bar_mark(ui, 1.0 - to_row);
         let buttons = lead.is_some() && {
             let problem = lead.as_ref().is_some_and(|lead| lead.problem);
             let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_SIZE / 2.0);
@@ -565,6 +632,9 @@ impl Launcher {
     /// Back on a Home that slides: from all games to the row, from there to the first screen. False where
     /// nothing is left to go back to.
     pub(in crate::ui) fn slides_back(&mut self) -> bool {
+        if self.bar_back() {
+            return true;
+        }
         let on = |part: &str| {
             let key = self.focused_key.as_deref();
             key.is_some_and(|key| key.starts_with(part))

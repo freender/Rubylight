@@ -304,6 +304,8 @@ pub struct Launcher {
     /// How far down the row of games is on a Home that slides, 0 on any other page, and whether its Play is on.
     slides_row: f32,
     slides_play: bool,
+    /// Whether Showcase's bar is in the window: it comes when the focus goes up to it.
+    bar_up: bool,
     /// The room its first screen keeps for what a PC or another device has to say, none without that.
     slides_notes: Vec2,
     /// Whether the focus is under the first screen of a sliding game page, and where the first row of each
@@ -608,6 +610,7 @@ impl Launcher {
             slides_settles: false,
             slides_row: 0.0,
             slides_play: false,
+            bar_up: false,
             slides_notes: Vec2::ZERO,
             game_down: false,
             game_tops: Vec::new(),

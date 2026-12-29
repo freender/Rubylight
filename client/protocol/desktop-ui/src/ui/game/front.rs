@@ -10,8 +10,6 @@ use crate::ui::home::slides::{self, DIM, HERO, Lead, PLAY_AT, PLAY_OVER, PLAY_SI
 const FACTS_OVER: f32 = 22.0;
 const FACT_PAD: f32 = 22.0;
 const FACT_PAD_LEAST: f32 = 8.0;
-/// The mark that the page goes on.
-const MORE: f32 = 16.0;
 
 /// What the first screen leaves for the rest of the page to do.
 pub(super) struct Front {
@@ -63,6 +61,9 @@ impl Launcher {
 
     /// Back on that page, from what is down there to Play. False on the first screen.
     pub(in crate::ui) fn game_slides_back(&mut self) -> bool {
+        if self.bar_back() {
+            return true;
+        }
         let down = self.game_slides() && self.game_down;
         if down {
             self.slides_buttons();
@@ -93,6 +94,7 @@ impl Launcher {
         self.slides_gave = gives;
         let before = self.focused_key.clone();
         let on_buttons = |key: &Option<String>| key.as_deref().is_some_and(|k| k.starts_with(HERO));
+        self.bar_moves(ui);
         let enters = on_buttons(&before) && self.slides_go(ui, Key::ArrowDown);
         if self.game_down && self.on_first_row(ui) && self.slides_go(ui, Key::ArrowUp) {
             self.slides_buttons();
@@ -120,10 +122,14 @@ impl Launcher {
             let word = at.y + PLAY_SIZE / 2.0 + WORD_GAP + t::TYPE_BODY_LINE;
             facts_line(ui, facts, pos2(at.x, word + FACTS_OVER));
             let end = second - safe_area::safe_area(&ctx).bottom;
-            let more = Rect::from_center_size(pos2(at.x, end - MORE / 2.0), Vec2::splat(MORE));
+            let more = Rect::from_center_size(
+                pos2(at.x, end - slides::MORE / 2.0),
+                Vec2::splat(slides::MORE),
+            );
             let mark = icons::shapes(Icon::Down, more, *ON_SURFACE_VARIANT);
             ui.painter().extend(mark);
         });
+        self.bar_mark(ui, shown);
         let down = self.game_down;
         let problem = lead.problem;
         self.slide_actions(ui, view, sources, hero, problem, at, shown, down, commands);
