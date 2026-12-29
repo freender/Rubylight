@@ -471,6 +471,9 @@ pub enum Icon {
     Clips,
     Guests,
     Split,
+    Star,
+    /// The same, filled: it is on.
+    StarOn,
 }
 
 /// The launcher's icon for `icon`, for all but a few that only a stream needs.
@@ -503,6 +506,8 @@ pub(crate) fn shared_line(icon: Icon) -> Option<Line> {
         Icon::Picture => Line::Picture,
         Icon::Clips => Line::Video,
         Icon::Guests => Line::Guests,
+        Icon::Star => Line::Star,
+        Icon::StarOn => Line::StarOn,
         Icon::Split => Line::Split,
         Icon::Pause
         | Icon::Record

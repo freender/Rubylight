@@ -1711,8 +1711,8 @@ fn a_sliding_homes_game_page_has_the_monitors_and_the_day() {
         "{:?}",
         f.drawn
     );
-    go(&mut f, Key::ArrowRight);
-    assert_eq!(go(&mut f, Key::ArrowRight), "hero-monitor");
+    assert_eq!(go(&mut f, Key::ArrowLeft), "hero-star");
+    assert_eq!(go(&mut f, Key::ArrowLeft), "hero-monitor");
     shoot_page(&mut f, "page-monitor");
     go(&mut f, Key::Enter);
     assert!(matches!(f.l.dialog, Dialog::MonitorMenu { .. }));
@@ -2489,7 +2489,10 @@ fn asks_to_pair(f: &mut Frames) {
     use crate::ui::tests::harness::{approving_frames, tv_request};
     let native = &mut f.hosts.list[0].native;
     native.pairing_requests = vec![tv_request("a1")];
-    native.capabilities = approving_frames(true).hosts.list[0].native.capabilities.clone();
+    native.capabilities = approving_frames(true).hosts.list[0]
+        .native
+        .capabilities
+        .clone();
     assert!(!f.hosts.list[0].waiting_to_pair().is_empty());
 }
 
@@ -2670,7 +2673,10 @@ fn steam_favourite(f: &mut Frames, n: usize) -> String {
     let pc = f.hosts.list.iter_mut().find(|h| h.id == host);
     let pc = pc.expect("a PC");
     let games = &pc.library().expect("games").games;
-    let id = games.iter().find(|g| g.app_id == app).map(|g| &g.install_id);
+    let id = games
+        .iter()
+        .find(|g| g.app_id == app)
+        .map(|g| &g.install_id);
     let id = id.expect("the game").clone();
     let names = vec!["Co-op".to_owned(), "Favorites".to_owned()];
     Arc::make_mut(&mut pc.native.collections).insert(id, names);
@@ -2798,9 +2804,11 @@ fn up_from_a_game_of_the_row_plays_that_one() {
     f.press(Key::ArrowLeft);
     settled(&mut f);
     let commands = f.press(Key::Enter);
-    assert!(commands.iter().any(
-        |c| matches!(c, Command::ToggleFavourite(star) if star.app_id == chosen.app)
-    ));
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::ToggleFavourite(star) if star.app_id == chosen.app))
+    );
 }
 
 /// Nightjar's mark is at the top left of the first screen without the bar, and at the same place with it.
@@ -2815,7 +2823,7 @@ fn the_logo_stays_while_the_bar_comes_and_goes() {
                 .then_some(r.rect),
             egui::Shape::Mesh(m) => (m.texture_id == logo
                 && m.vertices.iter().any(|v| v.color.a() > 0))
-                .then(|| m.calc_bounds()),
+            .then(|| m.calc_bounds()),
             _ => None,
         })
     };
@@ -2849,4 +2857,105 @@ fn play_on_home_asks_before_it_quits_another_game() {
         &f.l.dialog,
         Dialog::ConfirmQuit { start: Some((_, title)), .. } if *title == chosen.title
     ));
+}
+
+fn at_tile(f: &Frames, key: &str) -> Option<Rect> {
+    f.ctx.read_response(Id::unique(key)).map(|r| r.rect)
+}
+
+/// Quit game is on the page of the game that runs, asks first, and leaves the focus to Play when it goes.
+#[test]
+fn quit_game_beside_play_asks_first() {
+    let mut f = sliding_home(true);
+    assert!(at_tile(&f, "hero-quit").is_none(), "not on Home");
+    let host = f.hosts.list[0].id;
+    let app = HERO_APP as u32;
+    f.l.open(Screen::Game { host, app });
+    settled(&mut f);
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+    assert_eq!(go(&mut f, Key::ArrowRight), "hero-options");
+    assert_eq!(go(&mut f, Key::ArrowRight), "hero-quit");
+    shoot_page(&mut f, "page-quit");
+    let commands = f.press(Key::Enter);
+    settled(&mut f);
+    // The page may still ask for the game's facts.
+    let ends = |c: &Command| {
+        matches!(
+            c,
+            Command::QuitApp { .. }
+                | Command::CloseGame(_)
+                | Command::ControlAction { .. }
+                | Command::QuitAndLaunch { .. }
+        )
+    };
+    assert!(!commands.iter().any(ends), "nothing before the answer");
+    assert!(matches!(
+        f.l.dialog,
+        Dialog::ConfirmQuit { start: None, .. } | Dialog::ConfirmClose { .. }
+    ));
+    shoot_page(&mut f, "page-quit-asks");
+    assert_eq!(go(&mut f, Key::Escape), "hero-quit");
+    // It is on its way out: there is nothing to quit any more.
+    f.hosts.list[0].native.acting = true;
+    settled(&mut f);
+    assert!(at_tile(&f, "hero-quit").is_none());
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+    f.hosts.list[0].native.acting = false;
+
+    let library = f.hosts.list[0].library().expect("games");
+    let other = library.games.iter().find(|game| game.app_id != app);
+    let other = other.expect("another game").app_id;
+    f.l.go(Screen::Home);
+    settled(&mut f);
+    f.l.open(Screen::Game { host, app: other });
+    settled(&mut f);
+    assert!(at_tile(&f, "hero-quit").is_none(), "it does not run");
+}
+
+/// Play stays in the middle, no tile touches the next one's focus ring, and every name stands whole on its
+/// tile in every language. Only a monitor's own name may be cut.
+#[test]
+fn the_tiles_beside_play_hold_their_names() {
+    for language in Language::ALL {
+        let mut f = sliding_home(true);
+        f.l.settings.language = language;
+        let long = "Samsung Odyssey OLED G9 (LC49G95T)";
+        offer_monitors(&mut f, &[long, "LG ULTRAGEAR+"]);
+        f.hosts.list[0].record.launch_monitor = Some("monitor-1".into());
+        let host = f.hosts.list[0].id;
+        let app = HERO_APP as u32;
+        f.l.open(Screen::Game { host, app });
+        settled(&mut f);
+        shoot_page(&mut f, &format!("tiles-{language:?}"));
+        let keys = ["hero-monitor", "hero-star", "hero-play", "hero-options"];
+        let mut tiles: Vec<_> = keys
+            .iter()
+            .map(|key| at_tile(&f, key).unwrap_or_else(|| panic!("{key} in {language:?}")))
+            .collect();
+        tiles.extend(at_tile(&f, "hero-quit"));
+        assert!((tiles[2].center().x - f.size.x / 2.0).abs() < 0.6);
+        assert!(
+            tiles
+                .windows(2)
+                .all(|two| two[1].left() - two[0].right() > 12.0)
+        );
+        for (n, tile) in tiles.iter().enumerate() {
+            let words: Vec<_> = f
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some(text),
+                    _ => None,
+                })
+                .filter(|text| tile.contains(text.visual_bounding_rect().center()))
+                .collect();
+            assert_eq!(words.len(), 1, "{language:?} {n}");
+            let said = words[0].galley.text();
+            assert!(
+                tile.contains_rect(words[0].visual_bounding_rect()),
+                "{said}"
+            );
+            assert!(n == 0 || !words[0].galley.elided, "{language:?}: {said}");
+        }
+    }
 }

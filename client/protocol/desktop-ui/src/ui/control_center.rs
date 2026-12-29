@@ -32,7 +32,7 @@ mod pill;
 mod row;
 mod side;
 mod steer;
-mod tile;
+pub(in crate::ui) mod tile;
 
 pub use geometry::{Geometry, geometry, geometry_for};
 pub use line::{Scale, Tuning, Value, line, scale, values};

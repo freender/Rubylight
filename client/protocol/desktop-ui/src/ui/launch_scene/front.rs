@@ -4,7 +4,8 @@
 
 use super::super::*;
 use crate::glyphs::{self, Piece};
-use crate::ui::home::slides::{self, Name, PLAY_SIZE, Place, Round, WORD_GAP};
+use crate::ui::control_center::tile::RADIUS;
+use crate::ui::home::slides::{self, Face, Name, PLAY_TILE, Place, WORD_GAP};
 use crate::ui::stage::{self, Picture};
 use crate::ui::{design_tokens as t, frame, transition};
 
@@ -13,7 +14,7 @@ const RING_AIR: f32 = 3.0;
 const RING_LINE: f32 = 4.0;
 const TURN_SECONDS: f64 = 1.1;
 const RING_PART: f32 = 0.35;
-/// From the word under Play to the lines under it, and how much of the page those may take.
+/// From that word to the lines under it, and how much of the page those may take.
 const LINES_GAP: f32 = 2.0;
 const LINES_SHARE: f32 = 0.84;
 /// The keys stand here, as a share of the window's height, and at least this far under the lines.
@@ -52,7 +53,7 @@ pub(in crate::ui) struct Start<'a> {
     pub picture: Picture,
     pub status: stage::Line,
     pub title: &'a str,
-    /// What happens now, in Play's own place for its word.
+    /// What happens now, under Play.
     pub word: &'a str,
     pub lines: Vec<Under<'a>>,
     pub ring: Ring,
@@ -82,16 +83,16 @@ impl Start<'_> {
             name.paint_coming(ui, window.top() + place.name, come);
         });
         let at = pos2(window.center().x, window.top() + place.play);
-        let face = Round {
+        let said = slides::play_said(&ctx);
+        let face = Face {
             icon: Icon::Play,
-            said: "",
-            tone: Tone::Primary,
+            label: &said,
             working: false,
         };
-        let disc = Rect::from_center_size(at, Vec2::splat(PLAY_SIZE));
-        slides::paint_disc(ui, disc, &face, true);
+        let tile = Rect::from_center_size(at, PLAY_TILE);
+        slides::paint_play(ui, tile, &face, true);
         ui.multiply_opacity(come);
-        ring(ui, at, self.ring);
+        ring(ui, tile, self.ring);
 
         let mut y = word(ui, at, self.word) + LINES_GAP;
         for line in &self.lines {
@@ -118,32 +119,35 @@ impl Start<'_> {
     }
 }
 
-/// The word under a round button with its middle `at`, and where it ends.
-pub(super) fn word(ui: &Ui, at: Pos2, words: &str) -> f32 {
-    let top = pos2(at.x, at.y + PLAY_SIZE / 2.0 + WORD_GAP);
+/// What happens now, under Play with its middle `at`, and where that ends.
+fn word(ui: &Ui, at: Pos2, words: &str) -> f32 {
+    let top = pos2(at.x, at.y + PLAY_TILE.y / 2.0 + WORD_GAP);
     let font = semibold(text::BODY);
     ui.painter()
         .text(top, egui::Align2::CENTER_TOP, words, font, *ON_SURFACE);
     top.y + t::TYPE_BODY_LINE
 }
 
-fn ring(ui: &Ui, center: Pos2, ring: Ring) {
-    const POINTS: usize = 48;
+fn ring(ui: &Ui, tile: Rect, ring: Ring) {
+    const POINTS: usize = 160;
     const FRAME: std::time::Duration = std::time::Duration::from_nanos(1_000_000_000 / 60);
-    use std::f32::consts::{FRAC_PI_2, TAU};
     let ctx = ui.ctx();
-    let radius = PLAY_SIZE / 2.0 + RING_AIR + RING_LINE / 2.0;
+    let off = RING_AIR + RING_LINE / 2.0;
+    let (rect, r) = (tile.expand(off), f32::from(RADIUS) + off);
     let painter = ui.painter();
+    let whole = |ink| {
+        let line = Stroke::new(RING_LINE, ink);
+        painter.rect_stroke(rect, r, line, egui::StrokeKind::Middle);
+    };
     let done = match ring {
         Ring::Waits => {
-            painter.circle_stroke(center, radius, Stroke::new(RING_LINE, *WARN));
+            whole(*WARN);
             return;
         }
         Ring::Turning(done) => done,
     };
     let ink = *ON_SURFACE;
-    let track = Stroke::new(RING_LINE, ink.gamma_multiply(0.19));
-    painter.circle_stroke(center, radius, track);
+    whole(ink.gamma_multiply(0.19));
     let (from, part) = if spring::motion(ctx) {
         ctx.request_repaint_after(FRAME);
         let time = ctx.input(|i| i.time);
@@ -155,15 +159,42 @@ fn ring(ui: &Ui, center: Pos2, ring: Ring) {
         return;
     }
     let arc: Vec<Pos2> = (0..=POINTS)
-        .map(|n| {
-            let turn = from + part * n as f32 / POINTS as f32;
-            center + radius * Vec2::angled(turn * TAU - FRAC_PI_2)
-        })
+        .map(|n| on_edge(rect, r, from + part * n as f32 / POINTS as f32))
         .collect();
     for end in [arc[0], arc[POINTS]] {
         painter.circle_filled(end, RING_LINE / 2.0, ink);
     }
     painter.add(egui::Shape::line(arc, Stroke::new(RING_LINE, ink)));
+}
+
+/// The place on the edge of `rect` with corners `r` that is `share` of the way around, from the middle of its
+/// top to the right.
+fn on_edge(rect: Rect, r: f32, share: f32) -> Pos2 {
+    use std::f32::consts::FRAC_PI_2;
+    let inner = rect.shrink(r);
+    let (w, h) = (inner.width(), inner.height());
+    let bend = r * FRAC_PI_2;
+    let mut way = (share.rem_euclid(1.0) * (2.0 * (w + h) + 4.0 * bend)) + w / 2.0;
+    let corners = [
+        (inner.right_top(), w),
+        (inner.right_bottom(), h),
+        (inner.left_bottom(), w),
+        (inner.left_top(), h),
+        (inner.right_top(), w),
+    ];
+    for (n, (corner, side)) in corners.into_iter().enumerate() {
+        let out = n as f32 * FRAC_PI_2 - FRAC_PI_2;
+        if way <= side {
+            let along = Vec2::angled(out + FRAC_PI_2);
+            return corner + r * Vec2::angled(out) - along * (side - way);
+        }
+        way -= side;
+        if way <= bend {
+            return corner + r * Vec2::angled(out + way / r);
+        }
+        way -= bend;
+    }
+    pos2(rect.center().x, rect.top())
 }
 
 /// The keys side by side with their middle `at`.
@@ -218,4 +249,28 @@ pub(super) fn drop_ok(ctx: &egui::Context) {
             )
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ring_goes_around_the_tile_to_the_right_and_meets_itself() {
+        let rect = Rect::from_center_size(pos2(200.0, 100.0), vec2(186.0, 86.0));
+        let at = |share| on_edge(rect, 17.0, share);
+        let near = |a: Pos2, b: Pos2| assert!(a.distance(b) < 0.01, "{a:?} {b:?}");
+        near(at(0.0), rect.center_top());
+        near(at(0.25), rect.right_center());
+        near(at(0.5), rect.center_bottom());
+        near(at(0.75), rect.left_center());
+        near(at(1.0), at(0.0));
+        // No jump on the way, and never off the edge.
+        for n in 0..1000 {
+            let (here, next) = (at(n as f32 / 1000.0), at((n + 1) as f32 / 1000.0));
+            assert!(here.distance(next) < 0.6, "{n}");
+            assert!(rect.expand(0.01).contains(here));
+            assert!(!rect.shrink(5.0).contains(here), "{n}: {here:?}");
+        }
+    }
 }

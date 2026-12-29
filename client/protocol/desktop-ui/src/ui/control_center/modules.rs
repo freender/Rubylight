@@ -81,7 +81,10 @@ pub fn grid<'a>(
                 .all(|(_, item)| tile::need(ui, item, *font) <= cell)
         })
         .unwrap_or(12.0);
-    let look = Look { font, filled: true };
+    let look = Look {
+        filled: true,
+        ..Look::bare(font)
+    };
     let rows = items.len().div_ceil(COLUMNS) as f32;
     let height = TILE_H.max(least);
     let size = vec2(width, rows * (height + GAP) - GAP);

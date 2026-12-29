@@ -13,8 +13,8 @@ use crate::glyphs::{self, Icon};
 use crate::theme::{high_contrast, obsidian_ruby as ob, regular, semibold, text};
 
 /// The corners of a tile.
-pub(super) const RADIUS: u8 = tokens::RADIUS_TILE as u8;
-const ICON: f32 = 22.0;
+pub(in crate::ui) const RADIUS: u8 = tokens::RADIUS_TILE as u8;
+pub(in crate::ui) const ICON: f32 = 22.0;
 /// What a tile's words keep to each of its edges.
 pub(super) const AIR: f32 = 4.0;
 /// The same for a name, and for one that would not fit else.
@@ -42,6 +42,8 @@ pub struct Item<'a> {
     pub enabled: bool,
     /// Where the row is short of room, the highest goes first; 0 always stays.
     pub yields: u8,
+    /// What a screen reader says for its name, where the name alone does not tell.
+    pub named: Option<&'a str>,
 }
 
 impl<'a> Item<'a> {
@@ -57,6 +59,7 @@ impl<'a> Item<'a> {
             danger: false,
             enabled: true,
             yields: 0,
+            named: None,
         }
     }
 
@@ -64,7 +67,7 @@ impl<'a> Item<'a> {
     fn said(&self) -> String {
         let state = self.state.as_deref().filter(|_| self.on.is_none());
         let more = [state, self.keys.as_deref()];
-        let mut said = self.label.to_owned();
+        let mut said = self.named.unwrap_or(self.label).to_owned();
         for part in more.into_iter().flatten() {
             said.push_str(", ");
             said.push_str(part);
@@ -80,15 +83,32 @@ pub fn item_id(id: &str) -> Id {
 
 /// How a tile is drawn.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Look {
+pub(in crate::ui) struct Look {
     /// The size of its name.
     pub font: f32,
     /// On a fill of its own at rest, as in More's grid.
     pub filled: bool,
+    /// Over a game's art, on a panel of its own.
+    pub on_art: bool,
+    pub icon: f32,
+    /// Whether it can be pressed at all. If not it is only a picture, and the focus passes it by.
+    pub live: bool,
+}
+
+impl Look {
+    pub(super) fn bare(font: f32) -> Self {
+        Self {
+            font,
+            filled: false,
+            on_art: false,
+            icon: ICON,
+            live: true,
+        }
+    }
 }
 
 /// `text` in the middle of `width` points, in at most `rows` lines.
-pub(super) fn centred(
+pub(in crate::ui) fn centred(
     ui: &Ui,
     text: &str,
     font: FontId,
@@ -176,15 +196,15 @@ pub(super) fn fits(ui: &Ui, name: &str, width: f32) -> bool {
 }
 
 /// A tile at `rect`, known by `id`.
-pub(super) fn tile(ui: &Ui, rect: Rect, id: Id, item: &Item<'_>, look: Look) -> Response {
+pub(in crate::ui) fn tile(ui: &Ui, rect: Rect, id: Id, item: &Item<'_>, look: Look) -> Response {
     let enabled = item.enabled && ui.is_enabled();
-    let sense = if enabled {
+    let sense = if enabled && look.live {
         Sense::click()
     } else {
         Sense::hover()
     };
     let mut response = ui.interact(rect, id, sense);
-    if enabled {
+    if enabled && look.live {
         response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
     let on = item.on == Some(true);
@@ -223,11 +243,11 @@ pub(super) fn tile(ui: &Ui, rect: Rect, id: Id, item: &Item<'_>, look: Look) -> 
             name = even;
         }
     }
-    let gap = space::XS;
-    let mut high = ICON + gap + name.size().y + state_h;
+    let (gap, side) = (space::XS, look.icon);
+    let mut high = side + gap + name.size().y + state_h;
     if high > rect.height() - 2.0 {
         name = centred(ui, item.label, semibold(font), ink, most, 1);
-        high = ICON + gap + name.size().y + state_h;
+        high = side + gap + name.size().y + state_h;
     }
     let cut = name.elided || state.as_ref().is_some_and(|state| state.elided);
     let (x, top) = (rect.center().x, rect.center().y - high / 2.0);
@@ -235,9 +255,9 @@ pub(super) fn tile(ui: &Ui, rect: Rect, id: Id, item: &Item<'_>, look: Look) -> 
     if !enabled {
         painter.multiply_opacity(DISABLED);
     }
-    let icon = Rect::from_center_size(pos2(x, top + ICON / 2.0), Vec2::splat(ICON));
+    let icon = Rect::from_center_size(pos2(x, top + side / 2.0), Vec2::splat(side));
     glyphs::icon(&painter, icon, item.icon, mark);
-    let under = top + ICON + gap;
+    let under = top + side + gap;
     let state_top = under + name.size().y;
     painter.galley(pos2(x, under), name, ink);
     if let Some(state) = state {
@@ -266,6 +286,14 @@ fn surface(ui: &Ui, rect: Rect, item: &Item<'_>, look: Look, response: &Response
     let (ctx, r) = (ui.ctx(), f32::from(RADIUS));
     let mut shapes = Vec::new();
     let on = item.on == Some(true);
+    if look.on_art {
+        let panel = if high_contrast() {
+            Color32::BLACK
+        } else {
+            ob::DRAWER_PANEL_FILL.to_opaque()
+        };
+        glass::solid(&mut shapes, ctx, rect, r, panel);
+    }
     if item.danger {
         Tone::Danger.paint(&mut shapes, ctx, rect, r);
     } else if high_contrast() {

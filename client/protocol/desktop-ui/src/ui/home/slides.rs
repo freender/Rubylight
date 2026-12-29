@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::config::Favourite;
+use crate::glyphs::Icon as Glyph;
+use crate::ui::control_center::tile::{self, Item, Look};
 use crate::ui::stage::{self, Line};
 use egui::style::ScrollAnimation;
 use rubylight_native_api::library::Game;
@@ -26,16 +28,23 @@ const GAME: &str = "all:game:";
 pub(in crate::ui) const HERO: &str = "hero-";
 const PLAY: &str = "hero-play";
 const OPTIONS: &str = "hero-options";
-/// Play, the buttons beside it, the air between them, and from Play's foot to the word under it.
-pub(in crate::ui) const PLAY_SIZE: f32 = 88.0;
-const SIDE_SIZE: f32 = 48.0;
-const SIDE_GAP: f32 = 28.0;
+const STAR: &str = "hero-star";
+const MONITOR: &str = "hero-monitor";
+const RETRY: &str = "hero-retry";
+const QUIT: &str = "hero-quit";
+/// Play, the tiles beside it with the size of their names and icons, the air between them, and from Play's foot
+/// to what a start says under it.
+pub(in crate::ui) const PLAY_TILE: Vec2 = vec2(176.0, 76.0);
+const SIDE_TILE: Vec2 = vec2(84.0, 56.0);
+const SIDE_NAME: f32 = 12.0;
+const SIDE_ICON: f32 = 18.0;
+const TILE_GAP: f32 = 14.0;
 pub(in crate::ui) const PLAY_OVER: f32 = 16.0;
-pub(in crate::ui) const WORD_GAP: f32 = 10.0;
+pub(in crate::ui) const WORD_GAP: f32 = 14.0;
 /// Where Play's middle stands on a game's page, as a share of the window's height.
 pub(in crate::ui) const PLAY_AT: f32 = 0.648;
-/// The room from the name to the row's heading that Play and its word take on the first screen.
-const PLAY_ROOM: f32 = PLAY_OVER + PLAY_SIZE + WORD_GAP + 34.0;
+/// The room from the name to the row's heading that Play takes on the first screen.
+const PLAY_ROOM: f32 = PLAY_OVER + PLAY_TILE.y + 56.0;
 /// The most what a PC has to say takes of the first screen's width.
 const NOTE_W: f32 = 560.0;
 /// How many wide cards stand side by side.
@@ -113,7 +122,7 @@ impl Place {
         ctx.data(|d| d.get_temp(Self::id())).unwrap_or_else(|| {
             let play = ctx.content_rect().height() * PLAY_AT;
             Self {
-                name: play - PLAY_SIZE / 2.0 - PLAY_OVER,
+                name: play - PLAY_TILE.y / 2.0 - PLAY_OVER,
                 play,
             }
         })
@@ -405,7 +414,7 @@ impl Launcher {
                 if to_row <= 0.0 {
                     Place {
                         name: name.bottom() - window.top(),
-                        play: foot + PLAY_OVER + PLAY_SIZE / 2.0 - window.top(),
+                        play: foot + PLAY_OVER + PLAY_TILE.y / 2.0 - window.top(),
                     }
                     .keep(&ctx);
                 }
@@ -414,7 +423,7 @@ impl Launcher {
         self.bar_mark(ui, 1.0 - to_row);
         let buttons = lead.is_some() && {
             let problem = lead.as_ref().is_some_and(|lead| lead.problem);
-            let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_SIZE / 2.0);
+            let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_TILE.y / 2.0);
             let down = self.slides_down();
             let shown = 1.0 - to_row;
             self.slide_actions(ui, view, sources, hero, problem, at, shown, down, commands)
@@ -715,10 +724,10 @@ impl Launcher {
                 .is_some_and(|key| key.starts_with(GAME) || key.starts_with(MINE))
     }
 
-    /// Favourite, Play or Resume and Options, round and side by side with Play's middle `at`, and the word of
-    /// the one in focus under it. A game's page also has the monitor it starts on there, where that is a choice.
-    /// They are there as far as `shown` says, and take the focus only while what is `down` the page has not got
-    /// it. False where the game is gone.
+    /// Favourite, Play or Resume and Options, side by side with Play's middle `at`. A game's page also has the
+    /// monitor it starts on, where that is a choice, and Quit game while it runs. They are there as far as
+    /// `shown` says, and take the focus only while what is `down` the page has not got it. False where the game
+    /// is gone.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::ui) fn slide_actions(
         &mut self,
@@ -750,7 +759,7 @@ impl Launcher {
         self.slides_play = main.enabled;
         let wanted = |key: &Option<String>| key.as_deref().is_some_and(|k| k.starts_with(HERO));
         // The focus is on Play a frame before its key says so.
-        let ids = [PLAY, "hero-star", OPTIONS, "hero-monitor", "hero-retry"];
+        let ids = [PLAY, STAR, OPTIONS, MONITOR, RETRY, QUIT];
         let has_focus = ids
             .iter()
             .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
@@ -758,27 +767,24 @@ impl Launcher {
         if !live && shown <= 0.0 {
             return true;
         }
+        keep_said(ui.ctx(), main.label);
+        let mut there = vec![PLAY, STAR, OPTIONS];
         ui.scope(|ui| {
             ui.multiply_opacity(shown);
             let side = |n: f32| {
-                let off = PLAY_SIZE / 2.0 + SIDE_GAP + SIDE_SIZE / 2.0;
-                let more = n.signum() * (n.abs() - 1.0) * (SIDE_SIZE + SIDE_GAP / 2.0);
-                Rect::from_center_size(
-                    at + vec2(n.signum() * off + more, 0.0),
-                    Vec2::splat(SIDE_SIZE),
-                )
+                let off = (PLAY_TILE.x + SIDE_TILE.x) / 2.0 + TILE_GAP;
+                let more = (n.abs() - 1.0) * (SIDE_TILE.x + TILE_GAP);
+                Rect::from_center_size(at + vec2(n.signum() * (off + more), 0.0), SIDE_TILE)
             };
             let menu = || hero.menu();
-            let mut said = (at.x, main.label.to_owned());
 
-            let rect = Rect::from_center_size(at, Vec2::splat(PLAY_SIZE));
-            let face = Round {
+            let rect = Rect::from_center_size(at, PLAY_TILE);
+            let face = Face {
                 icon: main.icon,
-                said: main.label,
-                tone: Tone::Primary,
+                label: main.label,
                 working: main.working,
             };
-            let play = disc(ui, rect, Id::unique(PLAY), face, main.enabled, live);
+            let play = play_tile(ui, rect, Id::unique(PLAY), &face, main.enabled, live);
             self.focus_item(&play, PLAY, main.enabled && live);
             if game_action_clicked(&play, host, game, main.label, main.working) {
                 self.press_main(ui.ctx(), host, game, &state, &main, commands);
@@ -791,118 +797,151 @@ impl Launcher {
 
             let star = console::favourite_of(source, game);
             let starred = self.is_starred(source, game);
-            let does = if starred {
-                en("Remove from favourites")
+            let (icon, does) = if starred {
+                (Glyph::StarOn, en("Remove from favourites"))
             } else {
-                en("Add to favourites")
+                (Glyph::Star, en("Add to favourites"))
             };
-            let face = Round::quiet(if starred { Icon::StarOn } else { Icon::Star }, tr(does));
-            let id = Id::unique("hero-star");
-            let button = disc(ui, side(-1.0), id, face, star.is_some(), live);
-            self.focus_item(&button, "hero-star", false);
-            if button.has_focus() {
-                said = (side(-1.0).center().x, tr(does).to_owned());
-            }
+            let item = Item {
+                on: Some(starred),
+                enabled: star.is_some(),
+                ..Item::new(STAR, icon, tr("Favourite"))
+            };
+            let button = side_tile(ui, side(-1.0), &item, live);
+            self.focus_item(&button, STAR, false);
             if button.clicked()
                 && let Some(star) = star
             {
                 commands.push(Command::ToggleFavourite(star));
             }
             if let Some(anchor) = menu_request_going(ui, &button, None, does) {
-                self.open_menu(menu(), anchor, "hero-star".into());
+                self.open_menu(menu(), anchor, STAR.into());
             }
 
-            let face = Round::quiet(Icon::Sliders, tr("Options"));
-            let button = disc(ui, side(1.0), Id::unique(OPTIONS), face, true, live);
+            let item = Item::new(OPTIONS, Glyph::Sliders, tr("Options"));
+            let button = side_tile(ui, side(1.0), &item, live);
             self.focus_item(&button, OPTIONS, !main.enabled && live);
-            if button.has_focus() {
-                said = (side(1.0).center().x, tr("Options").to_owned());
-            }
             let asked = menu_request_going(ui, &button, None, en("Options"));
             let pressed = button.clicked().then_some(Anchor::Below(side(1.0)));
             if let Some(anchor) = asked.or(pressed) {
                 self.open_menu(menu(), anchor, OPTIONS.into());
             }
 
-            let mut next = 2.0;
+            let on_page = matches!(self.screen, Screen::Game { .. });
             let target = GameTarget::Library {
                 app: game.app_id,
                 favourite: false,
             };
-            let monitors = if state.can_play && matches!(self.screen, Screen::Game { .. }) {
+            let monitors = if state.can_play && on_page {
                 self.monitors_for(host, target)
             } else {
                 &[]
             };
             if !monitors.is_empty() {
+                there.push(MONITOR);
                 let picked = host.record.launch_monitor.as_deref();
                 let pill = crate::ui::game::monitor::pill(ui, monitors, picked);
-                let rect = side(next);
-                let face = Round::quiet(Icon::Monitor, &pill.said);
-                let button = disc(ui, rect, Id::unique("hero-monitor"), face, true, live);
-                self.focus_item(&button, "hero-monitor", false);
-                if button.has_focus() {
-                    said = (rect.center().x, trf("Monitor: {}", &[&pill.words]));
-                }
+                let rect = side(-2.0);
+                let item = Item {
+                    named: Some(&pill.said),
+                    ..Item::new(MONITOR, Glyph::Screen, &pill.words)
+                };
+                let button = side_tile(ui, rect, &item, live);
+                self.focus_item(&button, MONITOR, false);
                 if button.clicked() {
                     let menu = Dialog::MonitorMenu {
                         host: host.id,
                         game: target,
                         play: false,
                     };
-                    self.open_menu(menu, Anchor::Under(rect), "hero-monitor".into());
+                    self.open_menu(menu, Anchor::Under(rect), MONITOR.into());
+                }
+            }
+
+            let mut next = 2.0;
+            if on_page && let Some(asks) = self.end_game_prompt(host, target) {
+                there.push(QUIT);
+                let item = Item {
+                    danger: true,
+                    ..Item::new(QUIT, Glyph::Power, tr("Quit game"))
+                };
+                let button = side_tile(ui, side(next), &item, live);
+                self.focus_item(&button, QUIT, false);
+                if button.clicked() {
+                    self.dialog = asks;
+                    self.focus_dialog = true;
                 }
                 next += 1.0;
             }
 
             if problem {
-                let face = Round::quiet(Icon::Refresh, tr("Try again"));
-                let id = Id::unique("hero-retry");
-                let button = disc(ui, side(next), id, face, true, live);
-                self.focus_item(&button, "hero-retry", false);
-                if button.has_focus() {
-                    said = (side(next).center().x, tr("Try again").to_owned());
-                }
+                there.push(RETRY);
+                let item = Item::new(RETRY, Glyph::Reconnect, tr("Try again"));
+                let button = side_tile(ui, side(next), &item, live);
+                self.focus_item(&button, RETRY, false);
                 if button.clicked() {
                     commands.push(Command::ReadAppsAgain(host.id));
                 }
             }
-
-            let (x, words) = said;
-            let word = pos2(x, at.y + PLAY_SIZE / 2.0 + WORD_GAP);
-            let font = semibold(text::BODY);
-            ui.painter()
-                .text(word, egui::Align2::CENTER_TOP, words, font, *ON_SURFACE);
         });
+        // A game that was quit takes its button along: the focus goes to Play.
+        let gone = self
+            .focused_key
+            .as_deref()
+            .is_some_and(|key| [QUIT, MONITOR, RETRY].contains(&key) && !there.contains(&key));
+        if gone && self.restore_key.is_none() && matches!(self.dialog, Dialog::None) {
+            self.slides_buttons();
+        }
         true
     }
 }
 
-/// What a round button shows.
-pub(in crate::ui) struct Round<'a> {
+fn said_id() -> Id {
+    Id::unique("home-slides-said")
+}
+
+/// What Play says, for a start to go on with.
+fn keep_said(ctx: &egui::Context, label: &str) {
+    ctx.data_mut(|d| {
+        let said = d.get_temp_mut_or_default::<String>(said_id());
+        if said != label {
+            label.clone_into(said);
+        }
+    });
+}
+
+/// The word on Play when it was pressed.
+pub(in crate::ui) fn play_said(ctx: &egui::Context) -> String {
+    ctx.data(|d| d.get_temp(said_id()))
+        .unwrap_or_else(|| tr("Play").to_owned())
+}
+
+/// A tile beside Play, known by what it does.
+fn side_tile(ui: &Ui, rect: Rect, item: &Item<'_>, live: bool) -> Response {
+    let look = Look {
+        font: SIDE_NAME,
+        filled: false,
+        on_art: true,
+        icon: SIDE_ICON,
+        live,
+    };
+    tile::tile(ui, rect, Id::unique(item.id), item, look)
+}
+
+/// What Play's tile shows.
+pub(in crate::ui) struct Face<'a> {
     pub icon: Icon,
-    pub said: &'a str,
-    pub tone: Tone,
+    pub label: &'a str,
     pub working: bool,
 }
 
-impl<'a> Round<'a> {
-    fn quiet(icon: Icon, said: &'a str) -> Self {
-        Self {
-            icon,
-            said,
-            tone: Tone::Quiet,
-            working: false,
-        }
-    }
-}
-
-/// A round button that fills `rect`. One that is not `live` is only a picture: the focus passes it by.
-pub(in crate::ui) fn disc(
+/// Play, or what stands in its place, across `rect`. One that is not `live` is only a picture: the focus passes
+/// it by.
+pub(in crate::ui) fn play_tile(
     ui: &Ui,
     rect: Rect,
     id: Id,
-    face: Round<'_>,
+    face: &Face<'_>,
     enabled: bool,
     live: bool,
 ) -> Response {
@@ -912,36 +951,44 @@ pub(in crate::ui) fn disc(
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, face.said));
-    paint_disc(ui, rect, &face, enabled);
-    focus_ring(ui, rect, &response, (rect.width() / 2.0) as u8);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, face.label));
+    paint_play(ui, rect, face, enabled);
+    focus_ring(ui, rect, &response, tile::RADIUS);
     response
 }
 
-/// [`disc`] without the button.
-pub(in crate::ui) fn paint_disc(ui: &Ui, rect: Rect, face: &Round<'_>, enabled: bool) {
+/// [`play_tile`] without the button.
+pub(in crate::ui) fn paint_play(ui: &Ui, rect: Rect, face: &Face<'_>, enabled: bool) {
     let ctx = ui.ctx();
-    let main = face.tone == Tone::Primary && enabled;
-    let r = rect.width() / 2.0;
     let mut shapes = Vec::new();
-    let fill = if main {
-        *crate::theme::MOON
+    let (fill, ink) = if enabled {
+        (*crate::theme::MOON, Tone::Primary.ink(false))
     } else {
-        *SURFACE_HIGH
+        (*SURFACE_HIGH, *OUTLINE)
     };
-    crate::ui::glass::solid(&mut shapes, ctx, rect, r, fill);
-    let ink = match (enabled, main) {
-        (false, _) => *OUTLINE,
-        (true, true) => Tone::Primary.ink(false),
-        (true, false) => *ON_SURFACE,
-    };
-    let glyph = Rect::from_center_size(rect.center(), Vec2::splat((rect.width() * 0.46).round()));
+    crate::ui::glass::solid(&mut shapes, ctx, rect, f32::from(tile::RADIUS), fill);
+    let words = play_words(ui, face.label, ink, rect.width() - 2.0 * space::M);
+    let high = tile::ICON + space::XS + words.size().y;
+    let top = rect.center().y - high / 2.0;
+    let glyph = pos2(rect.center().x, top + tile::ICON / 2.0);
     if face.working {
-        shapes.push(ink_spinner(ctx, glyph.center(), glyph.width() / 2.0, ink));
+        shapes.push(ink_spinner(ctx, glyph, tile::ICON / 2.0, ink));
     } else {
+        let glyph = Rect::from_center_size(glyph, Vec2::splat(tile::ICON));
         shapes.extend(icons::shapes(face.icon, glyph, ink));
     }
     ui.painter().extend(shapes);
+    let at = pos2(rect.center().x, top + tile::ICON + space::XS);
+    ui.painter().galley(at, words, ink);
+}
+
+/// The word on Play, as large as fits on one line, else on two.
+fn play_words(ui: &Ui, label: &str, ink: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
+    [text::BODY, 14.0]
+        .into_iter()
+        .map(|size| tile::centred(ui, label, semibold(size), ink, room, 1))
+        .find(|words| !words.elided)
+        .unwrap_or_else(|| tile::centred(ui, label, semibold(SIDE_NAME), ink, room, 2))
 }
 
 /// The name of a screen's games, in the room of a shelf's heading.
