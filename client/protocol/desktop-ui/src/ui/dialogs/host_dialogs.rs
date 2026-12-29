@@ -450,6 +450,14 @@ impl Launcher {
                         en("Off")
                     };
                     rows.push(MenuRow::choice(Icon::Star, en("Steam favourites"), on));
+                    if s.games_outside {
+                        let shelf = if s.top_shelf_your_games {
+                            en("Your games")
+                        } else {
+                            en("Recently played")
+                        };
+                        rows.push(MenuRow::choice(Icon::Up, en("Top Shelf"), shelf));
+                    }
                 }
                 let (outcome, took) = popover(
                     ctx,
@@ -480,6 +488,7 @@ impl Launcher {
                             2 => s.home_sort = next_of(&sorts, sort),
                             3 => s.home_order = next_of(&HomeOrder::ALL, s.home_order),
                             5 => s.steam_favourites = !s.steam_favourites,
+                            6 => s.top_shelf_your_games = !s.top_shelf_your_games,
                             _ => s.home_card_size = next_of(&CardSize::ALL, s.home_card_size),
                         }
                         commands.push(Command::SaveSettings);

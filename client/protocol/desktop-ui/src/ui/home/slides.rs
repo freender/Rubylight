@@ -185,6 +185,19 @@ impl Launcher {
         );
     }
 
+    /// Your games for the Top Shelf, the PC and the app of each, or none where it has the last played ones.
+    /// Those that the library does not show are left out: hidden, or of a PC without its list.
+    pub fn shelf_row(&self, hosts: &[Host]) -> Option<Vec<(u64, u32)>> {
+        if !self.showcase() || !self.settings.top_shelf_your_games {
+            return None;
+        }
+        let sources: Vec<_> = hosts.iter().map(Source::of).collect();
+        let data = HomeData::gather(self, &sources);
+        let mine = my_games(&data, &starred_games(&data));
+        let known = mine.iter().filter(|item| item.entry.is_some());
+        Some(known.map(|item| (item.host, item.app)).collect())
+    }
+
     /// Whether Home is on the screen as Showcase, with its View in the bar.
     pub(in crate::ui) fn showcase_shows(&self) -> bool {
         self.showcase()

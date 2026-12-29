@@ -2915,3 +2915,58 @@ fn quit_game_beside_play_asks_first() {
     settled(&mut f);
     assert!(!there(&f), "it does not run");
 }
+
+/// The Top Shelf has Your games when the player says so, in their order and without the hidden ones, and
+/// only from Showcase.
+#[test]
+fn the_top_shelf_can_have_your_games() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowDown);
+    steam_favourite(&mut f, 4);
+    assert_eq!(f.l.shelf_row(&f.hosts.list), None, "the last played ones");
+    f.l.settings.top_shelf_your_games = true;
+    let names = |f: &Frames| -> Vec<String> {
+        let sources: Vec<_> = f.hosts.list.iter().map(console::Source::of).collect();
+        let library = f.l.library.get(&sources, &f.l.hidden_games);
+        let row = f.l.shelf_row(&f.hosts.list).expect("Your games");
+        let entries = row.iter().map(|&(host, app)| {
+            let entry = library.shown_entry_for(host, app).expect("a shown game");
+            format!("mine:{}", entry.key)
+        });
+        entries.collect()
+    };
+    assert_eq!(names(&f), f.l.slides_order);
+    assert!(f.l.slides_order.len() > 4);
+
+    let (host, app) = f.l.shelf_row(&f.hosts.list).expect("Your games")[1];
+    let sources: Vec<_> = f.hosts.list.iter().map(console::Source::of).collect();
+    let hide = console::favourite_for(&sources, host, app).expect("the game");
+    f.l.hidden_games.push(hide);
+    let row = f.l.shelf_row(&f.hosts.list).expect("Your games");
+    assert!(!row.contains(&(host, app)));
+    settled(&mut f);
+    assert_eq!(names(&f), f.l.slides_order);
+
+    f.l.settings.home_layout = crate::config::HomeLayout::Rows;
+    assert_eq!(f.l.shelf_row(&f.hosts.list), None);
+}
+
+#[test]
+fn showcases_view_picks_the_top_shelfs_games() {
+    let mut f = sliding_home(true);
+    let open = |f: &mut Frames| {
+        f.l.restore_key = Some("top-view".into());
+        settled(f);
+        f.press(Key::Enter);
+        settled(f);
+    };
+    f.l.settings.games_outside = false;
+    open(&mut f);
+    assert!(!shows(&f, "Top Shelf"), "nothing shows outside Nightjar");
+    f.l.settings.games_outside = true;
+    settled(&mut f);
+    shoot_page(&mut f, "top-shelf-view");
+    let commands = choose(&mut f, "Top Shelf");
+    assert!(commands.iter().any(|c| matches!(c, Command::SaveSettings)));
+    assert!(f.l.settings.top_shelf_your_games && f.l.settings.steam_favourites);
+}

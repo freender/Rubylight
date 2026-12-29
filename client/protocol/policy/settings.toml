@@ -5794,6 +5794,13 @@ scope = "ui_state"
 override_allowed = false
 
 [[desktop_setting]]
+key = "top_shelf_your_games"
+rust_type = "bool"
+default_expr = "false"
+scope = "ui_state"
+override_allowed = false
+
+[[desktop_setting]]
 key = "games_outside"
 rust_type = "bool"
 default_expr = "cfg!(target_os = \"tvos\")"

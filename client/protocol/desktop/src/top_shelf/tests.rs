@@ -181,3 +181,33 @@ fn the_shelf_is_told_only_what_it_does_not_hold() {
     assert!(!shelf.look(now + Duration::from_millis(16)));
     assert!(shelf.look(now + LOOK_EVERY));
 }
+
+#[test]
+fn your_games_keep_their_order_and_end_at_twelve() {
+    let folder = Folder::new("yours");
+    let all: Vec<i32> = (1..=15).collect();
+    let mut hosts = pc("read", Some(&all)).ui_view().list;
+    hosts.extend(pc("unread", None).ui_view().list);
+    hosts[1].id = hosts[0].id + 1;
+    let library = Arc::make_mut(hosts[0].classic.as_mut().unwrap());
+    let desktop = library.games.iter_mut().find(|game| game.app_id == 14);
+    desktop.unwrap().title = "Desktop".into();
+    let (read, unread) = (hosts[0].id, hosts[1].id);
+    let shown = |row: &[(u64, u32)]| -> Vec<String> {
+        your_games(&hosts, row, &folder.store())
+            .into_iter()
+            .map(|game| game.title)
+            .collect()
+    };
+    let row = [(read, 9), (unread, 1), (read, 14), (read, 99), (read, 2)];
+    assert_eq!(shown(&row), ["Game 9", "Game 2"]);
+    let row: Vec<_> = (1..=15).rev().map(|app| (read, app)).collect();
+    let games = shown(&row);
+    assert_eq!(games.len(), MOST);
+    assert_eq!(games[..2], ["Game 15", "Game 13"]);
+    assert!(shown(&[]).is_empty());
+
+    // The same game is the same on the shelf, whichever list it came from.
+    let recent = last_played(&hosts, &[played("read", 9, 1)], &[], &folder.store());
+    assert_eq!(your_games(&hosts, &[(read, 9)], &folder.store()), recent);
+}

@@ -1,5 +1,6 @@
 //! The last played games on the Apple TV's Top Shelf, above Nightjar on the Home Screen, while the
-//! player lets games show outside the app (`nightjar_policy::games_outside`).
+//! player lets games show outside the app (`nightjar_policy::games_outside`). In Showcase the player can
+//! have its row there instead, Your games.
 //!
 //! The app leaves the games in a folder it shares with its extension
 //! (`packaging/tvos/NightjarTopShelf.swift`), which tvOS asks for them also while the app is
@@ -21,6 +22,9 @@ use crate::{console, ios_bridge, pictures, play_link};
 
 /// How often the launcher looks for a change. The start of a stream does not wait for it.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+/// How many of Your games the shelf takes, as many as Nightjar keeps of the last played.
+const MOST: usize = 12;
 
 /// What the shelf holds, as far as this run told it.
 #[derive(Default)]
@@ -104,18 +108,12 @@ struct Game {
 }
 
 impl Game {
-    fn of(host: &Host, game: &console::Recently, store: &Store) -> Option<Self> {
-        let app = game.app_id as i32;
-        let open = OpenGame {
-            host: game.host_uid.clone(),
-            install_id: game.install_id.clone(),
-            app_id: game.app_id,
-            title: game.title.clone(),
-        };
+    fn of(host: &Host, open: OpenGame, store: &Store) -> Option<Self> {
+        let app = open.app_id as i32;
         let cover = match host.chosen_art(app) {
             Some(OWN_TILE) => None,
             Some(chosen) => Some(ChosenPictures::open(store.dir()).path(chosen)),
-            None => Some(store.art_path(&game.host_uid, app, host.cover_version(app))),
+            None => Some(store.art_path(&open.host, app, host.cover_version(app))),
         };
         Some(Self {
             link: play_link::link_to(&host.apps, &open)?,
@@ -172,8 +170,34 @@ fn last_played(
         .filter(|game| !nightjar_desktop_ui::ui::is_no_game(&game.title))
         .filter_map(|game| {
             let host = hosts.iter().find(|host| host.id == game.host)?;
-            Game::of(host, game, store)
+            let open = OpenGame {
+                host: game.host_uid.clone(),
+                install_id: game.install_id.clone(),
+                app_id: game.app_id,
+                title: game.title.clone(),
+            };
+            Game::of(host, open, store)
         })
+        .collect()
+}
+
+/// The first of `row`, Showcase's Your games: the PC and the app of each.
+fn your_games(hosts: &[Host], row: &[(u64, u32)], store: &Store) -> Vec<Game> {
+    row.iter()
+        .filter_map(|&(id, app)| {
+            let host = hosts.iter().find(|host| host.id == id)?;
+            let games = &host.library()?.games;
+            let game = games.iter().find(|game| game.app_id == app)?;
+            let open = OpenGame {
+                host: host.record.unique_id.clone(),
+                install_id: game.install_id.clone(),
+                app_id: app,
+                title: game.title.clone(),
+            };
+            (!nightjar_desktop_ui::ui::is_no_game(&open.title))
+                .then(|| Game::of(host, open, store))?
+        })
+        .take(MOST)
         .collect()
 }
 
@@ -198,7 +222,9 @@ impl crate::App {
         // Invalidate the previous list before preparing posters, even if tvOS suspends us
         // or the worker cannot write the replacement.
         if self.top_shelf.hidden != self.launcher.hidden_games {
-            self.top_shelf.hidden.clone_from(&self.launcher.hidden_games);
+            self.top_shelf
+                .hidden
+                .clone_from(&self.launcher.hidden_games);
             self.top_shelf.clear();
         }
         if !self.top_shelf_allowed() {
@@ -207,7 +233,10 @@ impl crate::App {
         }
         let hosts = self.hosts.ui_view();
         let (recents, hidden) = (&self.launcher.recents, &self.launcher.hidden_games);
-        let games = last_played(&hosts.list, recents, hidden, &self.store);
+        let games = match self.launcher.shelf_row(&hosts.list) {
+            Some(row) => your_games(&hosts.list, &row, &self.store),
+            None => last_played(&hosts.list, recents, hidden, &self.store),
+        };
         if games.is_empty() {
             self.top_shelf.clear();
         } else {

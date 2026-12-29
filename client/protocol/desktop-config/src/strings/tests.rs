@@ -586,6 +586,7 @@ const SAME_IN_ENGLISH: &[&str] = &[
     "Trackpad",
     "Touchpad",
     "Multi-touch",
+    "Top Shelf",
     "Steam Controller",
     "Xbox One",
     "Xbox 360 (ViGEmBus)",
