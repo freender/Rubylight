@@ -7,9 +7,11 @@ use crate::input_source::InputSource;
 
 impl Launcher {
     /// Whether this page keeps a line for hints: its items have options, and a device with buttons is in
-    /// use. The line stays while the focus moves, so nothing jumps.
+    /// use. The line stays while the focus moves, so nothing jumps. A sliding Home stands on the line, so
+    /// it is there before the first press.
     pub(in crate::ui) fn wants_hints(&self) -> bool {
-        self.input_source != InputSource::None
+        let slides = self.tv && self.slides && self.screen == Screen::Home;
+        (self.input_source != InputSource::None || slides)
             && self.work_host.is_none()
             && matches!(
                 self.screen,

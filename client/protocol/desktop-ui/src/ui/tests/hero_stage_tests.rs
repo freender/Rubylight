@@ -1376,6 +1376,26 @@ fn a_tvs_home_slides_between_its_row_and_all_games() {
     assert!(key(&f).starts_with("mine:"), "{}", key(&f));
 }
 
+/// The button hints appear with the first press, and the row already stands over their room.
+#[test]
+fn a_tvs_row_of_games_stays_put_on_the_first_press() {
+    use crate::input_source::InputSource;
+    let mut f = on_an_apple_tv();
+    f.l.slides = true;
+    f.l.input_source = InputSource::None;
+    (0..4).for_each(|_| rest(&mut f));
+    let key = |f: &Frames| f.l.focused_key.clone().unwrap_or_default();
+    let first = key(&f);
+    assert!(first.starts_with("mine:"), "{first}");
+    let before = rect_of(&f, focused(&f).expect("a focus"));
+    f.l.input_source = InputSource::Remote;
+    f.press(Key::ArrowRight);
+    (0..4).for_each(|_| rest(&mut f));
+    assert!(key(&f).starts_with("mine:") && key(&f) != first);
+    let after = rect_of(&f, focused(&f).expect("a focus"));
+    assert_eq!(before.y_range(), after.y_range());
+}
+
 /// At the end of a grid the last two rows show whole, with no empty strip over the button hints.
 #[test]
 fn a_tv_shows_the_last_two_rows_whole() {
