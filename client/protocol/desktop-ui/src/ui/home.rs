@@ -9,7 +9,7 @@ use egui::TextureHandle;
 
 mod hero;
 mod shelves;
-mod slides;
+pub(super) mod slides;
 pub mod tip;
 pub mod tip_flow;
 #[cfg(test)]

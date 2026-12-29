@@ -101,7 +101,7 @@ impl Arrival {
 /// A stage's picture stands while its words come in: a page about the game the last one showed keeps it.
 pub(super) fn standing<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let faded = ui.opacity();
-    if ui.ctx().data(|d| d.get_temp::<bool>(standing_id())) == Some(true) {
+    if is_arriving(ui.ctx()) {
         ui.set_opacity(1.0);
     }
     let shown = add(ui);
@@ -112,6 +112,10 @@ pub(super) fn standing<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// Whether a page is arriving now, for [`standing`].
 pub(super) fn set_arriving(ctx: &Context, arriving: bool) {
     ctx.data_mut(|d| d.insert_temp(standing_id(), arriving));
+}
+
+pub(super) fn is_arriving(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(standing_id())) == Some(true)
 }
 
 fn standing_id() -> Id {

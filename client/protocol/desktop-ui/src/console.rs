@@ -916,5 +916,17 @@ pub(crate) fn played_when(at: u64, now: u64, local_day: fn(u64) -> i64) -> Strin
     }
 }
 
+/// The day a game was last played, for a place that already says that it is that. None before the first time.
+pub(crate) fn played_day(at: u64, now: u64, local_day: fn(u64) -> i64) -> Option<String> {
+    if at == 0 {
+        return None;
+    }
+    Some(match (local_day(now) - local_day(at)).max(0) {
+        0 => tr("Today").to_owned(),
+        1 => tr("Yesterday").to_owned(),
+        n => trf("{} days ago", &[&n.to_string()]),
+    })
+}
+
 #[cfg(test)]
 mod tests;

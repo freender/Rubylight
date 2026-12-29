@@ -179,6 +179,28 @@ fn rating(ui: &mut Ui, score: u8, who: &str, count: Option<String>) {
     }
 }
 
+/// How much of the screen the facts have to themselves.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Room {
+    Page,
+    /// Under a TV's stage, which says the genres.
+    LowPage,
+    /// A TV's screen of their own.
+    Screen,
+}
+
+/// When its PC says the game was last played.
+pub(super) fn last_played(
+    source: &Source<'_>,
+    game: &rubylight_native_api::library::Game,
+) -> Option<u64> {
+    source
+        .last_played
+        .filter(|_| source.paired)
+        .and_then(|m| m.get(&game.install_id).copied())
+        .or(game.last_played.filter(|_| source.paired))
+}
+
 pub(super) fn personal(
     source: &Source<'_>,
     game: &rubylight_native_api::library::Game,
@@ -191,11 +213,7 @@ pub(super) fn personal(
     if game.store.is_none() && steam.is_some() {
         result.push((tr("Store"), "Steam".to_owned()));
     }
-    if let Some(at) = source
-        .last_played
-        .and_then(|m| m.get(&game.install_id).copied())
-        .or(game.last_played)
-    {
+    if let Some(at) = last_played(source, game) {
         let when = console::played_when(
             at,
             home::unix_now(),
@@ -223,7 +241,7 @@ pub(super) fn show(
     ui: &mut Ui,
     extra: Option<&Facts>,
     mut personal: Vec<(&'static str, String)>,
-    tv: bool,
+    place: Room,
 ) {
     let heading = column_heading(ui, tr("About"));
     if let Some(facts) = extra {
@@ -247,14 +265,22 @@ pub(super) fn show(
     let facts = extra.unwrap_or(&empty);
     let room = ui.available_width();
     // Between the text, the ratings and the facts. A TV brings the first facts over its button hints.
-    let blocks = if tv { space::M } else { space::L };
+    let blocks = if place == Room::Page {
+        space::L
+    } else {
+        space::M
+    };
     let mut between = 0.0;
     if let Some(summary) = filled(facts.summary.as_ref()) {
         let ink = *ON_SURFACE;
         let font = regular(t::TYPE_BODY_SIZE);
         let mut job = words(summary, font, t::TYPE_BODY_LINE, ink, room.min(TEXT_MOST));
         // A TV keeps the facts in sight under it.
-        job.wrap.max_rows = if tv { 2 } else { 8 };
+        job.wrap.max_rows = match place {
+            Room::Page => 8,
+            Room::LowPage => 2,
+            Room::Screen => 4,
+        };
         job.wrap.overflow_character = Some('\u{2026}');
         let galley = cut_after_a_word(ui, job);
         let cut = galley.text() != summary;
@@ -297,7 +323,9 @@ pub(super) fn show(
         between = blocks;
     }
     let times: Vec<_> = times(facts).collect();
-    personal.extend(grid(facts, tv));
+    let said = |name: &str| place == Room::Screen && name == tr("Released");
+    let more = grid(facts, place == Room::LowPage);
+    personal.extend(more.into_iter().filter(|(name, _)| !said(name)));
     let facts = personal;
     if facts.is_empty() && times.is_empty() {
         return;

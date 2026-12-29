@@ -306,6 +306,10 @@ pub struct Launcher {
     /// How far down the row of games is on a Home that slides, 0 on any other page, and whether its Play is on.
     slides_row: f32,
     slides_play: bool,
+    /// Whether the focus is under the first screen of a sliding game page, and where the first row of each
+    /// column there starts.
+    game_down: bool,
+    game_tops: Vec<Pos2>,
     /// Current, eligible Work page only. The local preference lives on the PC record.
     work_host: Option<u64>,
     /// Only a check requested here should keep the Work action busy during a native read.
@@ -605,6 +609,8 @@ impl Launcher {
             slides_settles: false,
             slides_row: 0.0,
             slides_play: false,
+            game_down: false,
+            game_tops: Vec::new(),
             work_host: None,
             work_check: None,
             work_offer: None,

@@ -11,6 +11,7 @@ use super::*;
 use egui::Shape;
 
 mod about;
+mod front;
 pub(super) mod monitor;
 mod rows;
 
@@ -155,6 +156,14 @@ impl Launcher {
         let update = console::update_line(source, game)
             .filter(|_| state.detail.state == GameState::Idle && !game.running);
         known.update = update;
+        let slides = self.game_slides();
+        let store_name = known.store.clone();
+        let minutes = known.minutes;
+        if slides {
+            // The line of facts has these, and the screen under it the genres.
+            (known.minutes, known.year) = (None, None);
+            known.genres.clear();
+        }
         let (status, facts_line) = game_lines(host, &state, running, known, String::new());
         let problem = state.list_problem(host);
         let note = state
@@ -177,54 +186,82 @@ impl Launcher {
                 Line::new(words, *ON_SURFACE_VARIANT).dot(*WARN).rows(2)
             });
         // That it ends another game is the one fact that matters then.
-        let mut lines: Vec<Line> = note.or(facts_line).into_iter().collect();
+        let mut lines: Vec<Line> = note
+            .or(facts_line.filter(|_| !slides))
+            .into_iter()
+            .collect();
         if let Some(why) = &problem {
             lines.push(Line::new(why.clone(), *ERROR).rows(3));
         }
         let picture = self.stage_picture(ui, view, host, app_id, &game.title, Some(game), commands);
-        let placed = Stage {
-            id: Id::unique("game-stage"),
-            game: Id::unique(("stage", host_id, app_id)),
-            picture,
-            status,
-            title: &game.title,
-            lines,
-            over: self.over_stage(ui.ctx()),
-        }
-        .show(ui);
-        let heading = ui.interact(placed.title, Id::unique("game-title"), Sense::hover());
-        heading.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &game.title));
-        self.way_back(ui, view, placed.stage.top());
         self.read_monitors(ui.ctx(), host, "page", commands);
-        self.game_actions(
-            ui,
-            host,
-            source,
-            game,
-            &state,
-            problem.is_some(),
-            &placed,
-            commands,
-        );
-        if let Some(cover) = placed.cover {
-            let cover = ui.interact(cover, Id::unique("game-cover"), Sense::CLICK);
-            if let Some(anchor) = menu_request(ui, &cover, None) {
-                let key = self.focused_key.clone().unwrap_or_default();
-                self.open_menu(options_of(host_id, app_id), anchor, key);
-            }
-        }
-
         let form = Form::of(ui.ctx());
-        ui.add_space(match form {
-            _ if placed.upright => space::XXL,
-            Form::Desktop => space::L,
-            _ => space::XS,
-        });
         let facts = view
             .hosts
             .facts(&facts_key)
             .filter(|f| about::says_something(f));
-        let personal = about::personal(source, game, steam);
+        let mut personal = about::personal(source, game, steam);
+        let front = if slides {
+            let short = front::short_facts(minutes, about::last_played(source, game), facts);
+            let hero = home::Hero {
+                host: host_id,
+                app: app_id,
+                title: game.title.clone(),
+            };
+            let lead = home::slides::Lead {
+                status,
+                lines,
+                picture,
+                problem: problem.is_some(),
+            };
+            let front = self.game_front(ui, view, &sources, &hero, &lead, &short, commands);
+            // The first screen has said these.
+            personal.retain(|(name, _)| *name != tr("Last played"));
+            let from = front.second + frame::bar_end(ui.ctx()) + space::M;
+            ui.add_space(from - ui.cursor().top());
+            if !store_name.is_empty() && personal.iter().all(|(name, _)| *name != tr("Store")) {
+                personal.insert(0, (tr("Store"), store_name));
+            }
+            Some(front)
+        } else {
+            let placed = Stage {
+                id: Id::unique("game-stage"),
+                game: Id::unique(("stage", host_id, app_id)),
+                picture,
+                status,
+                title: &game.title,
+                lines,
+                over: self.over_stage(ui.ctx()),
+            }
+            .show(ui);
+            let heading = ui.interact(placed.title, Id::unique("game-title"), Sense::hover());
+            heading
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &game.title));
+            self.way_back(ui, view, placed.stage.top());
+            self.game_actions(
+                ui,
+                host,
+                source,
+                game,
+                &state,
+                problem.is_some(),
+                &placed,
+                commands,
+            );
+            if let Some(cover) = placed.cover {
+                let cover = ui.interact(cover, Id::unique("game-cover"), Sense::CLICK);
+                if let Some(anchor) = menu_request(ui, &cover, None) {
+                    let key = self.focused_key.clone().unwrap_or_default();
+                    self.open_menu(options_of(host_id, app_id), anchor, key);
+                }
+            }
+            ui.add_space(match form {
+                _ if placed.upright => space::XXL,
+                Form::Desktop => space::L,
+                _ => space::XS,
+            });
+            None
+        };
         let store = if facts.is_none_or(|f| f.steam_id.is_none())
             && host.paired()
             && library::has_list_access(host)
@@ -264,6 +301,8 @@ impl Launcher {
             _ => (page, page),
         };
         let mut bottom = page.top();
+        // The first row of each column.
+        let mut tops = Vec::new();
         let room = |rect: Rect| {
             UiBuilder::new()
                 .max_rect(rect)
@@ -274,13 +313,22 @@ impl Launcher {
                 ui.set_max_width(left.width().min(ROWS_MOST));
                 if clips {
                     column_heading(ui, tr("Clips"));
+                    tops.push(ui.cursor().min);
                     self.clip_rows(ui, host_id, |clip| clip.app_title == game.title);
                     ui.add_space(space::XL);
                 }
                 if info {
-                    about::show(ui, facts, personal, self.tv);
+                    let place = match (slides, self.tv) {
+                        (true, _) => about::Room::Screen,
+                        (_, true) => about::Room::LowPage,
+                        _ => about::Room::Page,
+                    };
+                    about::show(ui, facts, personal, place);
                 }
                 if let Some(store) = store {
+                    if tops.is_empty() {
+                        tops.push(ui.cursor().min);
+                    }
                     self.paint_rows(ui, &[store], host, commands);
                     flush_group_run(ui.ctx());
                 }
@@ -317,6 +365,10 @@ impl Launcher {
             if open {
                 rows.splice(at + 1..at + 1, self.stream_controls(host, &state));
             }
+            if front.as_ref().is_some_and(|front| front.enters) {
+                self.restore_key = rows.first().map(|row| row.key.clone());
+            }
+            tops.push(ui.cursor().min);
             self.paint_rows(ui, &rows, host, commands);
             flush_group_run(ui.ctx());
             let end = ui.cursor().top();
@@ -330,6 +382,11 @@ impl Launcher {
             );
             bottom = bottom.max(notice.max(end));
         });
+        if let Some(front) = &front {
+            self.game_rows_slide(ui, front, tops);
+            // A few rows leave room for the page to slide up whole.
+            bottom = bottom.max(front.second + frame::page_rect(ui.ctx()).height());
+        }
         ui.advance_cursor_after_rect(Rect::from_min_max(page.min, pos2(page.right(), bottom)));
     }
 

@@ -1590,6 +1590,173 @@ fn a_sliding_homes_buttons_play_and_star_the_game() {
     assert!(played.iter().any(|c| matches!(c, Command::Launch { .. })));
 }
 
+/// A game's page of a sliding Home: Play first, what else there is a screen further down, and Back up to Play
+/// and then to the game it was opened from.
+#[test]
+fn a_sliding_homes_game_page_goes_down_to_its_rows_and_back() {
+    let mut f = sliding_home(true);
+    let play = "hero-play";
+    go(&mut f, Key::ArrowDown);
+    let from_row = go(&mut f, Key::ArrowRight);
+    let row = f.l.page_scrolled;
+    shoot_page(&mut f, "page-from-row");
+    assert_eq!(go(&mut f, Key::Enter), play);
+    assert!(matches!(f.l.screen, Screen::Game { .. }));
+    assert_eq!(f.l.page_scrolled, 0.0);
+    shoot_page(&mut f, "page-ready");
+    assert!(go(&mut f, Key::ArrowUp).starts_with("top-"));
+    assert_eq!(go(&mut f, Key::ArrowDown), play);
+    assert_eq!(go(&mut f, Key::ArrowLeft), "hero-star");
+    assert_eq!(go(&mut f, Key::ArrowRight), play);
+    assert_eq!(go(&mut f, Key::ArrowRight), "hero-options");
+
+    // The menu has the arrow keys while it is open.
+    go(&mut f, Key::Enter);
+    assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }));
+    go(&mut f, Key::ArrowDown);
+    assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }));
+    assert_eq!(f.l.page_scrolled, 0.0);
+    shoot_page(&mut f, "page-menu");
+    assert_eq!(go(&mut f, Key::Escape), "hero-options");
+    assert_eq!(f.l.page_scrolled, 0.0);
+
+    assert_eq!(go(&mut f, Key::ArrowDown), "stream");
+    let second = f.l.page_scrolled;
+    assert!((second - f.size.y).abs() < 1.0, "{second}");
+    for said in ["About", "Genres", "Time to beat", "Everything"] {
+        assert!(shows(&f, said), "{said}: {:?}", f.drawn);
+    }
+    shoot_page(&mut f, "page-rows");
+    go(&mut f, Key::Enter);
+    assert_eq!(go(&mut f, Key::ArrowDown), "settings");
+    shoot_page(&mut f, "page-rows-open");
+    let mut was = String::new();
+    loop {
+        let now = go(&mut f, Key::ArrowDown);
+        let at = rect_of(&f, focused(&f).expect("a focus"));
+        assert!(frame::page_rect(&f.ctx).contains_rect(at), "{now}: {at:?}");
+        if now == was {
+            break;
+        }
+        was = now;
+    }
+    for _ in 0..12 {
+        if f.l.focused_key.as_deref() == Some("stream") {
+            break;
+        }
+        go(&mut f, Key::ArrowUp);
+    }
+    assert_eq!(f.l.focused_key.as_deref(), Some("stream"));
+    assert_eq!(f.l.page_scrolled, second, "the page is whole again");
+    assert_eq!(go(&mut f, Key::ArrowUp), play);
+    assert_eq!(f.l.page_scrolled, 0.0);
+
+    go(&mut f, Key::ArrowDown);
+    assert_eq!(go(&mut f, Key::Escape), play);
+    assert_eq!(f.l.page_scrolled, 0.0);
+    assert_eq!(go(&mut f, Key::Escape), from_row);
+    assert_eq!(f.l.screen, Screen::Home);
+    assert_eq!(f.l.page_scrolled, row);
+
+    // The same from all games.
+    go(&mut f, Key::ArrowDown);
+    go(&mut f, Key::ArrowDown);
+    let from_grid = go(&mut f, Key::ArrowRight);
+    assert!(from_grid.starts_with("all:game:"), "{from_grid}");
+    let grid = f.l.page_scrolled;
+    assert_eq!(go(&mut f, Key::Enter), play);
+    shoot_page(&mut f, "page-from-grid");
+    assert_eq!(go(&mut f, Key::Escape), from_grid);
+    assert!((f.l.page_scrolled - grid).abs() < 1.0);
+}
+
+/// Down in a menu that Home's buttons opened stays in the menu.
+#[test]
+fn a_menu_over_a_sliding_homes_buttons_keeps_the_arrow_keys() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowRight);
+    go(&mut f, Key::Enter);
+    assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }));
+    go(&mut f, Key::ArrowDown);
+    assert_eq!(f.l.page_scrolled, 0.0);
+    assert_eq!(go(&mut f, Key::Escape), "hero-options");
+}
+
+/// The day it was last played, and the monitors of a PC with two beside Options.
+#[test]
+fn a_sliding_homes_game_page_has_the_monitors_and_the_day() {
+    let mut f = sliding_home(true);
+    offer_monitors(&mut f, &["LG ULTRAGEAR+", ""]);
+    let host = f.hosts.list[0].id;
+    let app = HERO_APP as u32;
+    let library = f.hosts.list[0].native.library.as_mut().expect("a library");
+    for game in &mut Arc::make_mut(library).games {
+        game.last_played = Some(home::unix_now() - 40 * 86_400);
+    }
+    f.l.open(Screen::Game { host, app });
+    settled(&mut f);
+    assert!(
+        shows(&f, "Last played") && shows(&f, "40 days ago"),
+        "{:?}",
+        f.drawn
+    );
+    go(&mut f, Key::ArrowRight);
+    assert_eq!(go(&mut f, Key::ArrowRight), "hero-monitor");
+    shoot_page(&mut f, "page-monitor");
+    go(&mut f, Key::Enter);
+    assert!(matches!(f.l.dialog, Dialog::MonitorMenu { .. }));
+    assert_eq!(go(&mut f, Key::Escape), "hero-monitor");
+}
+
+/// The page says what is known of its game and nothing else, resumes one that runs, and has the focus beside
+/// Play for one that is not installed.
+#[test]
+fn a_sliding_homes_game_page_fits_the_state_of_its_game() {
+    let mut f = sliding_home(true);
+    let host = f.hosts.list[0].id;
+    let app = HERO_APP as u32;
+    f.l.open(Screen::Game { host, app });
+    settled(&mut f);
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+    for said in [
+        "Resume",
+        "Play time",
+        "Time to beat",
+        "Critic rating",
+        "Released",
+    ] {
+        assert!(shows(&f, said), "{said}: {:?}", f.drawn);
+    }
+    shoot_page(&mut f, "page-running");
+
+    Arc::make_mut(&mut f.hosts.facts).clear();
+    settled(&mut f);
+    assert!(shows(&f, "Play time"));
+    for said in ["Time to beat", "Critic rating"] {
+        assert!(!shows(&f, said), "{said}: {:?}", f.drawn);
+    }
+    shoot_page(&mut f, "page-few-facts");
+
+    f.l.go(Screen::Home);
+    settled(&mut f);
+    let library = f.hosts.list[0].native.library.as_mut().expect("a library");
+    let game = Arc::make_mut(library)
+        .games
+        .iter_mut()
+        .find(|game| game.app_id != app)
+        .expect("another game");
+    game.installed = Some(false);
+    let other = game.app_id;
+    f.l.open(Screen::Game { host, app: other });
+    settled(&mut f);
+    let line = format!("Not installed \u{b7} {}", f.hosts.list[0].display_name());
+    assert!(shows(&f, &line), "{:?}", f.drawn);
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-options"));
+    shoot_page(&mut f, "page-not-installed");
+    assert_eq!(go(&mut f, Key::ArrowDown), "stream");
+    assert_eq!(go(&mut f, Key::ArrowUp), "hero-options");
+}
+
 /// The name of whichever game has the focus stands in the middle of its art, also without wide art.
 #[test]
 fn a_tvs_first_screen_names_its_game_in_the_middle() {

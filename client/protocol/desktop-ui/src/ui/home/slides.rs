@@ -9,7 +9,7 @@ use egui::style::ScrollAnimation;
 /// How long one screen takes to slide to the other.
 const SLIDE_SECONDS: f32 = 0.45;
 /// How much of the canvas lies over the art behind all games.
-const DIM: f32 = 0.8;
+pub(in crate::ui) const DIM: f32 = 0.8;
 /// Where the row's heading stands on the first screen, as a share of its height: the row starts under it.
 const PEEK: f32 = 0.775;
 /// Between the name and the row's heading, and between the row and the button hints.
@@ -20,22 +20,22 @@ const WIDE_FOOT: f32 = 22.0;
 /// A row's focus keys start with this, all games' with [`GAME`].
 const MINE: &str = "mine:";
 const GAME: &str = "all:game:";
-const HERO: &str = "hero-";
+pub(in crate::ui) const HERO: &str = "hero-";
 const PLAY: &str = "hero-play";
 const OPTIONS: &str = "hero-options";
 /// Play, the buttons beside it, the air between them, and from Play's foot to the word under it.
-const PLAY_SIZE: f32 = 88.0;
+pub(in crate::ui) const PLAY_SIZE: f32 = 88.0;
 const SIDE_SIZE: f32 = 48.0;
 const SIDE_GAP: f32 = 28.0;
-const PLAY_OVER: f32 = 16.0;
-const WORD_GAP: f32 = 10.0;
+pub(in crate::ui) const PLAY_OVER: f32 = 16.0;
+pub(in crate::ui) const WORD_GAP: f32 = 10.0;
 /// The room from the name to the row's heading that Play and its word take on the first screen.
 const PLAY_ROOM: f32 = PLAY_OVER + PLAY_SIZE + WORD_GAP + 34.0;
 /// How many wide cards stand side by side.
 const WIDE_CARDS: f32 = 4.0;
 
 /// What the first screen shows of its game.
-pub(super) struct Lead {
+pub(in crate::ui) struct Lead {
     pub status: Option<Line>,
     pub lines: Vec<Line>,
     pub picture: Picture,
@@ -43,7 +43,7 @@ pub(super) struct Lead {
     pub problem: bool,
 }
 
-fn slide(ui: &Ui, to: f32) {
+pub(in crate::ui) fn slide(ui: &Ui, to: f32) {
     let style = ui.style().scroll_animation;
     let animation = if style == ScrollAnimation::none() {
         style
@@ -54,6 +54,26 @@ fn slide(ui: &Ui, to: f32) {
     let air = ui.ctx().global_style().spacing.item_spacing.y;
     let at = Rect::from_min_size(pos2(ui.cursor().left(), to + air), Vec2::splat(1.0));
     ui.scroll_to_rect_animation(at, Some(Align::TOP), animation);
+}
+
+/// The art of `game` over the whole window, `ground` and `veil` dark. Home and a game's page have one between
+/// them: it stands while the words over it come in, and turns as dark as the new page wants it on the way.
+pub(in crate::ui) fn art(ui: &mut Ui, game: Id, picture: Picture, ground: f32, veil: f32) {
+    let ctx = ui.ctx().clone();
+    let id = Id::unique("home-slides");
+    let seconds = if transition::is_arriving(&ctx) {
+        spring::GLIDE_SECONDS
+    } else {
+        0.0
+    };
+    let ground = ctx.animate_value_with_time(id.with("ground"), ground, seconds);
+    let veil = ctx.animate_value_with_time(id.with("veil"), veil, seconds);
+    transition::standing(ui, |ui| {
+        let window = ctx.content_rect();
+        stage::backdrop_whole(ui, id, game, picture, window, ground);
+        let ink = frame::canvas(&ctx).gamma_multiply(veil);
+        ui.painter().rect_filled(window, 0.0, ink);
+    });
 }
 
 impl Launcher {
@@ -113,13 +133,15 @@ impl Launcher {
         let along = (past_row / window.height()).min(1.0);
 
         // The art stays where it is while the page slides over it.
-        if let Some(lead) = &lead {
-            let id = Id::unique("home-slides");
-            let game = Id::unique(("stage", hero.host, hero.app));
-            stage::backdrop_whole(ui, id, game, lead.picture.clone(), window, to_row);
-        }
-        let veil = frame::canvas(&ctx).gamma_multiply(DIM * along);
-        ui.painter().rect_filled(window, 0.0, veil);
+        let picture = lead.as_ref().map(|lead| lead.picture.clone());
+        let game = Id::unique(("stage", hero.host, hero.app));
+        art(
+            ui,
+            game,
+            picture.unwrap_or(Picture::Plain),
+            to_row,
+            DIM * along,
+        );
 
         let before = self.focused_key.clone();
         let on = |key: &Option<String>, part: &str| {
@@ -137,16 +159,9 @@ impl Launcher {
         }
 
         let first_game = mine.first().map(|item| item.key.clone());
-        let goes = |ui: &Ui, from: bool, key: Key| {
-            let taken = from && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-            if taken {
-                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-            }
-            taken
-        };
-        if goes(ui, on(&before, HERO), Key::ArrowDown) {
+        if on(&before, HERO) && self.slides_go(ui, Key::ArrowDown) {
             self.restore_key = first_game;
-        } else if goes(ui, on(&before, MINE), Key::ArrowUp) {
+        } else if on(&before, MINE) && self.slides_go(ui, Key::ArrowUp) {
             self.slides_home();
         }
 
@@ -162,7 +177,9 @@ impl Launcher {
         let buttons = lead.is_some() && {
             let problem = lead.as_ref().is_some_and(|lead| lead.problem);
             let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_SIZE / 2.0);
-            self.slide_actions(ui, view, sources, hero, problem, at, 1.0 - to_row, commands)
+            let down = self.slides_down();
+            let shown = 1.0 - to_row;
+            self.slide_actions(ui, view, sources, hero, problem, at, shown, down, commands)
         };
         if on(&self.focused_key, HERO) {
             // The first screen is about the game to go on with, whichever the row was left from.
@@ -354,6 +371,22 @@ impl Launcher {
     /// To the first screen, with its game.
     fn slides_home(&mut self) {
         self.follow = Follow::default();
+        self.slides_buttons();
+    }
+
+    /// Takes a press of `key` for a move from one screen to another. An open menu keeps it.
+    pub(in crate::ui) fn slides_go(&self, ui: &Ui, key: Key) -> bool {
+        let taken = matches!(self.dialog, Dialog::None)
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+        if taken {
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
+        taken
+    }
+
+    /// To Play, or to the button beside it while Play is off.
+    pub(in crate::ui) fn slides_buttons(&mut self) {
         self.restore_key = Some(if self.slides_play { PLAY } else { OPTIONS }.into());
     }
 
@@ -385,10 +418,11 @@ impl Launcher {
     }
 
     /// Favourite, Play or Resume and Options, round and side by side with Play's middle `at`, and the word of
-    /// the one in focus under it. They are there as far as `shown` says, and take the focus only while the row
-    /// has not got it. False where the game is gone.
+    /// the one in focus under it. A game's page also has the monitor it starts on there, where that is a choice.
+    /// They are there as far as `shown` says, and take the focus only while what is `down` the page has not got
+    /// it. False where the game is gone.
     #[allow(clippy::too_many_arguments)]
-    fn slide_actions(
+    pub(in crate::ui) fn slide_actions(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
@@ -397,6 +431,7 @@ impl Launcher {
         problem: bool,
         at: Pos2,
         shown: f32,
+        down: bool,
         commands: &mut Vec<Command>,
     ) -> bool {
         let Some(host) = view.hosts.get(hero.host) else {
@@ -417,11 +452,11 @@ impl Launcher {
         self.slides_play = main.enabled;
         let wanted = |key: &Option<String>| key.as_deref().is_some_and(|k| k.starts_with(HERO));
         // The focus is on Play a frame before its key says so.
-        let ids = [PLAY, "hero-star", OPTIONS, "hero-retry"];
+        let ids = [PLAY, "hero-star", OPTIONS, "hero-monitor", "hero-retry"];
         let has_focus = ids
             .iter()
             .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
-        let live = has_focus || !self.slides_down() || wanted(&self.restore_key);
+        let live = has_focus || !down || wanted(&self.restore_key);
         if !live && shown <= 0.0 {
             return true;
         }
@@ -436,7 +471,7 @@ impl Launcher {
                 )
             };
             let menu = || hero.menu();
-            let mut said = (at.x, main.label);
+            let mut said = (at.x, main.label.to_owned());
 
             let rect = Rect::from_center_size(at, Vec2::splat(PLAY_SIZE));
             let face = Round {
@@ -468,7 +503,7 @@ impl Launcher {
             let button = disc(ui, side(-1.0), id, face, star.is_some(), live);
             self.focus_item(&button, "hero-star", false);
             if button.has_focus() {
-                said = (side(-1.0).center().x, tr(does));
+                said = (side(-1.0).center().x, tr(does).to_owned());
             }
             if button.clicked()
                 && let Some(star) = star
@@ -483,7 +518,7 @@ impl Launcher {
             let button = disc(ui, side(1.0), Id::unique(OPTIONS), face, true, live);
             self.focus_item(&button, OPTIONS, !main.enabled && live);
             if button.has_focus() {
-                said = (side(1.0).center().x, tr("Options"));
+                said = (side(1.0).center().x, tr("Options").to_owned());
             }
             let asked = menu_request_going(ui, &button, None, en("Options"));
             let pressed = button.clicked().then_some(Anchor::Below(side(1.0)));
@@ -491,13 +526,44 @@ impl Launcher {
                 self.open_menu(menu(), anchor, OPTIONS.into());
             }
 
+            let mut next = 2.0;
+            let target = GameTarget::Library {
+                app: game.app_id,
+                favourite: false,
+            };
+            let monitors = if state.can_play && matches!(self.screen, Screen::Game { .. }) {
+                self.monitors_for(host, target)
+            } else {
+                &[]
+            };
+            if !monitors.is_empty() {
+                let picked = host.record.launch_monitor.as_deref();
+                let pill = crate::ui::game::monitor::pill(ui, monitors, picked);
+                let rect = side(next);
+                let face = Round::quiet(Icon::Monitor, &pill.said);
+                let button = disc(ui, rect, Id::unique("hero-monitor"), face, true, live);
+                self.focus_item(&button, "hero-monitor", false);
+                if button.has_focus() {
+                    said = (rect.center().x, trf("Monitor: {}", &[&pill.words]));
+                }
+                if button.clicked() {
+                    let menu = Dialog::MonitorMenu {
+                        host: host.id,
+                        game: target,
+                        play: false,
+                    };
+                    self.open_menu(menu, Anchor::Under(rect), "hero-monitor".into());
+                }
+                next += 1.0;
+            }
+
             if problem {
                 let face = Round::quiet(Icon::Refresh, tr("Try again"));
                 let id = Id::unique("hero-retry");
-                let button = disc(ui, side(2.0), id, face, true, live);
+                let button = disc(ui, side(next), id, face, true, live);
                 self.focus_item(&button, "hero-retry", false);
                 if button.has_focus() {
-                    said = (side(2.0).center().x, tr("Try again"));
+                    said = (side(next).center().x, tr("Try again").to_owned());
                 }
                 if button.clicked() {
                     commands.push(Command::ReadAppsAgain(host.id));
@@ -669,8 +735,8 @@ fn my_games<'a>(data: &'a HomeData, stars: &Stars<'a>) -> Vec<CoverItem<'a>> {
     items
 }
 
-/// The words of the game in focus, in the middle of the page and ending at `foot`.
-fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) {
+/// The words of the game in focus, in the middle of the page and ending at `foot`. Where its title stands.
+pub(in crate::ui) fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) -> Rect {
     const GAP: f32 = 6.0;
     let page = ui.available_rect_before_wrap();
     let width = page.width() * 0.6;
@@ -689,9 +755,9 @@ fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) {
         y += h + GAP;
     }
     let h = title.size().y;
+    let place = Rect::from_min_size(pos2(left(title.size().x), y), title.size());
     // Rows of a long name line up at their start: the widest one stands in the middle.
-    ui.painter()
-        .galley(pos2(left(title.size().x), y), title, *ON_SURFACE);
+    ui.painter().galley(place.min, title, *ON_SURFACE);
     y += h;
     for (line, galley) in lines {
         y += GAP;
@@ -700,4 +766,5 @@ fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) {
         stage::paint_line(ui.painter(), pos2(x, y), line, galley);
         y += h;
     }
+    place
 }

@@ -3684,3 +3684,6 @@
 ["Your games", "Vos jeux"]
 ["Wide cards on Home", "Cartes larges sur Accueil"]
 ["Your games shows wide pictures, four side by side. Off shows covers.", "Vos jeux affiche des images larges, quatre côte à côte. Désactivé, il affiche les jaquettes."]
+["Today", "Aujourd’hui"]
+["Yesterday", "Hier"]
+["{} days ago", "Il y a {} jours"]

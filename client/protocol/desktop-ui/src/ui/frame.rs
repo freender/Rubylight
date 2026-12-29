@@ -237,6 +237,22 @@ pub(super) fn take_names_end(ctx: &Context) -> bool {
     names == Some(true) && Form::of(ctx) == Form::Tv && hints_at(ctx).is_some()
 }
 
+fn unshaded_id() -> Id {
+    Id::unique("frame-unshaded")
+}
+
+/// Says that the page shows no button hints now, as far as `share` says, and stands on their room itself.
+pub(super) fn unshade_hints(ctx: &Context, share: f32) {
+    ctx.data_mut(|d| d.insert_temp(unshaded_id(), share));
+}
+
+/// How strong the shade under the hints is for the page just drawn.
+pub(super) fn take_hints_shade(ctx: &Context) -> f32 {
+    1.0 - ctx
+        .data_mut(|d| d.remove_temp::<f32>(unshaded_id()))
+        .unwrap_or(0.0)
+}
+
 fn under_hints_id() -> Id {
     Id::unique("frame-under-hints")
 }

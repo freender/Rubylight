@@ -3684,3 +3684,6 @@
 ["Your games", "あなたのゲーム"]
 ["Wide cards on Home", "ホームのワイドカード"]
 ["Your games shows wide pictures, four side by side. Off shows covers.", "「あなたのゲーム」に横長の画像を4つ並べて表示します。オフにするとカバーを表示します。"]
+["Today", "今日"]
+["Yesterday", "昨日"]
+["{} days ago", "{}日前"]

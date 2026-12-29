@@ -668,7 +668,7 @@ fn hints_shade<R>(ui: &Ui, list: &egui::scroll_area::ScrollAreaOutput<R>, canvas
     let hidden = list.content_size.y - list.inner_rect.height();
     let left = ((hidden - list.state.clamped_offset().y) / frame::HINTS_FADE).clamp(0.0, 1.0);
     frame::set_under_hints(ui.ctx(), left);
-    let shade = canvas.gamma_multiply(HINTS_SHADE * left);
+    let shade = canvas.gamma_multiply(HINTS_SHADE * left * frame::take_hints_shade(ui.ctx()));
     let line = list.inner_rect.bottom();
     // The widened clip also extends hit targets. Keep the footer out of the focus
     // order and catch pointer presses before they reach a cover underneath.

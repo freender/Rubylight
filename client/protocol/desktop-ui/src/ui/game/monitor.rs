@@ -10,7 +10,7 @@ use rubylight_native_api::launch_monitor::LaunchMonitor;
 const WORDS_MOST: f32 = 190.0;
 
 /// The button that names the monitor.
-pub(super) struct Pill {
+pub(in crate::ui) struct Pill {
     /// The chosen monitor, cut to [`WORDS_MOST`].
     pub words: String,
     /// All of it, for a screen reader and the pointer.
@@ -91,7 +91,7 @@ impl Launcher {
 }
 
 /// What the button says for the monitor `picked` of `monitors`.
-pub(super) fn pill(ui: &Ui, monitors: &[LaunchMonitor], picked: Option<&str>) -> Pill {
+pub(in crate::ui) fn pill(ui: &Ui, monitors: &[LaunchMonitor], picked: Option<&str>) -> Pill {
     let name = launch_monitor::chosen(monitors, picked).map_or_else(
         || tr("PC default").to_owned(),
         |monitor| title(monitor, monitors),

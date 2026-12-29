@@ -10,7 +10,7 @@ impl Launcher {
     /// use. The line stays while the focus moves, so nothing jumps. A sliding Home stands on the line, so
     /// it is there before the first press.
     pub(in crate::ui) fn wants_hints(&self) -> bool {
-        let slides = self.tv && self.slides && self.screen == Screen::Home;
+        let slides = self.tv && self.slides && self.screen == Screen::Home || self.game_slides();
         (self.input_source != InputSource::None || slides)
             && self.work_host.is_none()
             && matches!(
@@ -37,6 +37,9 @@ impl Launcher {
         }
         // The first screen of a sliding Home has the word under its buttons, and its games go on down here.
         if self.screen == Screen::Home && self.slides_row > 0.0 && !self.slides_down() {
+            return;
+        }
+        if self.game_slides() && !self.game_down {
             return;
         }
         let Some(go) = hint_said(ctx) else { return };

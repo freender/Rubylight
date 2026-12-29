@@ -143,6 +143,7 @@ impl Launcher {
             self.follow = Default::default();
         }
         self.screen = screen;
+        self.game_down = false;
         self.focus_screen = true;
         self.focused_key = None;
         self.restore_key = None;
@@ -901,6 +902,9 @@ impl Launcher {
     fn back_to_top(&mut self) -> bool {
         if self.screen == Screen::Home && self.slides_row > 0.0 {
             return self.slides_back();
+        }
+        if self.game_slides_back() {
+            return true;
         }
         if !self.lets_bar_slide() || self.page_scrolled < 1.0 {
             return false;
