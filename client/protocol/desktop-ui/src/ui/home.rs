@@ -120,13 +120,14 @@ fn cached_home_rows(
     library: &console::Merged,
     sources: &[Source<'_>],
     settings: &Settings,
+    group: HomeGroup,
     recents: &[crate::config::Recent],
 ) -> std::sync::Arc<HomeRowsCache> {
     let cache_id = Id::unique("home-rows-cache");
     let lib_gen = library.generation();
     if let Some(hit) = ctx.data(|d| d.get_temp::<std::sync::Arc<HomeRowsCache>>(cache_id))
         && hit.library_gen == lib_gen
-        && hit.home_group == settings.home_group
+        && hit.home_group == group
         && hit.home_sort == settings.home_sort
         && hit.home_order == settings.home_order
         && hit.recents.as_slice() == recents
@@ -134,7 +135,7 @@ fn cached_home_rows(
         return hit;
     }
     let entries = library.shown();
-    let shown_group = console::shown_group(settings.home_group, entries);
+    let shown_group = console::shown_group(group, entries);
     let played = console::Played { sources, recents };
     let built = console::home_rows(
         entries,
@@ -161,7 +162,7 @@ fn cached_home_rows(
         .collect();
     let fresh = std::sync::Arc::new(HomeRowsCache {
         library_gen: lib_gen,
-        home_group: settings.home_group,
+        home_group: group,
         home_sort: settings.home_sort,
         home_order: settings.home_order,
         recents: recents.to_vec(),
@@ -184,7 +185,9 @@ impl Launcher {
         let mut first = true;
         self.page_scrolled = stage_scroll(ui, "home", to_top, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            if self.home_slides(view, &data) {
+            let showcase = self.home_slides(&data);
+            self.keep_view_focus(showcase);
+            if showcase {
                 self.slides(ui, view, sources, &data, commands);
                 return;
             }
@@ -228,6 +231,11 @@ impl Launcher {
             }
         }
         self.phone_row(ui, view, top);
+        self.home_notes(ui, view, commands);
+    }
+
+    /// What a PC or another device has to say, and the tip.
+    fn home_notes(&mut self, ui: &mut Ui, view: &View<'_>, commands: &mut Vec<Command>) {
         // A failed read stays on screen beside the last good data.
         for host in &view.hosts.list {
             if let Some(error) = &host.native.error {
@@ -238,13 +246,8 @@ impl Launcher {
             }
         }
         // Down from the stage stops on what stands under it before it goes on to the shelves.
-        let waits = |host: &Host| !host.waiting_to_pair().is_empty();
-        if view.hosts.list.iter().any(waits) {
-            self.below_stage(ui, Some("pairing-banner".into()));
-        } else if self.setup_card_words(view).is_some() {
-            self.below_stage(ui, Some("setup-card-dismiss".into()));
-        } else if self.tip_shows(view) {
-            self.below_stage(ui, Some("tip-main".into()));
+        if let Some(note) = self.note_key(view) {
+            self.below_stage(ui, Some(note.into()));
         }
         let cards = ui.cursor().top();
         self.pairing_banner(ui, view);
@@ -253,11 +256,7 @@ impl Launcher {
         }
         let more_below = self.tip_card(ui, view, commands);
         let cards = cards..=ui.cursor().top();
-        let on_card = ["pairing-banner", "setup-card-dismiss"]
-            .into_iter()
-            .chain(tip::KEYS)
-            .any(|key| self.focused_key.as_deref() == Some(key));
-        self.leaves_card = on_card
+        self.leaves_card = self.on_note()
             && !more_below
             && ui
                 .memory(|m| m.focused())
@@ -265,6 +264,26 @@ impl Launcher {
                 .is_some_and(|at| {
                     cards.contains(&at.rect.top()) && cards.contains(&at.rect.bottom())
                 });
+    }
+
+    /// The button of what [`Self::home_notes`] shows that the focus goes to first.
+    fn note_key(&self, view: &View<'_>) -> Option<&'static str> {
+        let waits = |host: &Host| !host.waiting_to_pair().is_empty();
+        if view.hosts.list.iter().any(waits) {
+            Some("pairing-banner")
+        } else if self.setup_card_words(view).is_some() {
+            Some("setup-card-dismiss")
+        } else {
+            self.tip_shows(view).then_some("tip-main")
+        }
+    }
+
+    /// Whether the focus is on one of those buttons.
+    fn on_note(&self) -> bool {
+        ["pairing-banner", "setup-card-dismiss"]
+            .into_iter()
+            .chain(tip::KEYS)
+            .any(|key| self.focused_key.as_deref() == Some(key))
     }
 
     /// The first thing Down from the stage, or from a card under it, goes to: what egui finds below may be a
@@ -298,7 +317,9 @@ impl Launcher {
         } = data;
         let ctx = ui.ctx().clone();
         let entries = library.shown();
-        let home_rows = cached_home_rows(&ctx, library, sources, &self.settings, &self.recents);
+        let settings = &self.settings;
+        let group = settings.home_group;
+        let home_rows = cached_home_rows(&ctx, library, sources, settings, group, &self.recents);
         let rows = &home_rows.rows;
         let loading = library_loading(view);
         // Keep the original PC for each recent, even if another PC has the same game.
@@ -510,7 +531,10 @@ impl Launcher {
             view: leads,
         };
         let games = || row.game_indices.iter().map(move |&idx| &entries[idx]);
-        if self.settings.home_layout == HomeLayout::Rows {
+        if matches!(
+            self.settings.home_layout,
+            HomeLayout::Rows | HomeLayout::Showcase
+        ) {
             let items: Vec<CoverItem<'_>> = games()
                 .map(|entry| CoverItem::of(entry, format!("{}:game:{}", row.key, entry.key)))
                 .collect();

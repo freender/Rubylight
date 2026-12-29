@@ -1326,10 +1326,14 @@ fn a_note_in_two_rows_leaves_no_word_alone() {
 fn sliding_home(wide: bool) -> Frames {
     let mut f = on_an_apple_tv();
     f.l.settings.home_wide_cards = wide;
-    f.l.apple_tv = true;
-    f.l.slides = true;
+    in_showcase(&mut f);
     settled(&mut f);
     f
+}
+
+fn in_showcase(f: &mut Frames) {
+    f.l.apple_tv = true;
+    f.l.settings.home_layout = crate::config::HomeLayout::Showcase;
 }
 
 fn settled(f: &mut Frames) {
@@ -1932,7 +1936,7 @@ fn a_sliding_homes_failed_start_has_the_way_on_in_plays_place() {
 #[test]
 fn a_tvs_first_screen_names_its_game_in_the_middle() {
     let mut f = on_an_apple_tv();
-    f.l.slides = true;
+    in_showcase(&mut f);
     // All but the first have no wide art, and every other one of those no cover either.
     let pc = &mut f.hosts.list[0];
     let apps: Vec<i32> = pc.hero_art.keys().copied().collect();
@@ -1981,7 +1985,7 @@ fn a_tvs_first_screen_names_its_game_in_the_middle() {
 fn a_tvs_row_of_games_stays_put_on_the_first_press() {
     use crate::input_source::InputSource;
     let mut f = on_an_apple_tv();
-    f.l.slides = true;
+    in_showcase(&mut f);
     f.l.input_source = InputSource::None;
     (0..4).for_each(|_| rest(&mut f));
     let key = |f: &Frames| f.l.focused_key.clone().unwrap_or_default();
@@ -2384,4 +2388,198 @@ fn a_tvs_first_line_shows_whole_under_the_on_screen_keys() {
             "{size:?}: {at:?} is cut by {room:?}"
         );
     }
+}
+
+/// Presses the View menu's row that says `label`.
+fn choose(f: &mut Frames, label: &str) -> Vec<Command> {
+    let row = f.placed.iter().rev().find(|(t, ..)| t == label);
+    let at = row.map(|p| p.1.center()).expect(label);
+    let commands = f.click_at(at, egui::PointerButton::Primary);
+    settled(f);
+    commands
+}
+
+/// Showcase is chosen in View like any layout, and left the same way: its own View button is in the bar. The
+/// focus stays on the button either way.
+#[test]
+fn showcase_is_chosen_and_left_in_view() {
+    use crate::config::HomeLayout;
+    let mut f = on_an_apple_tv();
+    f.l.apple_tv = true;
+    settled(&mut f);
+    assert_eq!(f.l.settings.home_layout, HomeLayout::Rows);
+    let bar_view = Id::unique("top-view");
+    assert!(f.ctx.read_response(bar_view).is_none());
+    f.l.restore_key = Some("home-view".into());
+    settled(&mut f);
+    f.press(Key::Enter);
+    settled(&mut f);
+    let commands = choose(&mut f, "Layout");
+    assert!(commands.iter().any(|c| matches!(c, Command::SaveSettings)));
+    assert_eq!(f.l.settings.home_layout, HomeLayout::Showcase);
+    assert_eq!(f.l.page_scrolled, 0.0);
+    assert!(f.l.slides_row > 0.0);
+    assert!(shows(&f, "Wide cards") && !shows(&f, "Group by"));
+    shoot_page(&mut f, "showcase-view");
+    choose(&mut f, "Your games");
+    assert!(!f.l.settings.home_wide_cards && shows(&f, "Covers"));
+    assert_eq!(go(&mut f, Key::Escape), "top-view");
+    shoot_page(&mut f, "showcase-bar");
+
+    // From the bar down to Play and back.
+    assert!(go(&mut f, Key::ArrowDown).starts_with("hero-"));
+    f.ctx.memory_mut(|m| m.request_focus(bar_view));
+    settled(&mut f);
+    f.press(Key::Enter);
+    settled(&mut f);
+    choose(&mut f, "Layout");
+    assert_eq!(f.l.settings.home_layout, HomeLayout::Grid);
+    assert_eq!(f.l.slides_row, 0.0);
+    assert!(shows(&f, "Group by"));
+    assert_eq!(go(&mut f, Key::Escape), "home-view");
+    assert!(f.ctx.read_response(bar_view).is_none());
+}
+
+/// Settings that come from an Apple TV leave every other device with Rows.
+#[test]
+fn only_an_apple_tv_has_showcase() {
+    use crate::config::HomeLayout;
+    let mut f = on_an_apple_tv();
+    in_showcase(&mut f);
+    f.l.apple_tv = false;
+    settled(&mut f);
+    assert_eq!(f.l.home_layout(), HomeLayout::Rows);
+    assert_eq!(f.l.slides_row, 0.0);
+    assert!(!HomeLayout::offered(false).contains(&HomeLayout::Showcase));
+    assert!(HomeLayout::offered(true).contains(&HomeLayout::Showcase));
+}
+
+/// All games of Showcase are in the order View says.
+#[test]
+fn showcase_sorts_all_games_as_view_says() {
+    use crate::config::HomeOrder;
+    let mut f = sliding_home(true);
+    let mut first = |order| {
+        f.l.settings.home_order = order;
+        go(&mut f, Key::ArrowDown);
+        let game = go(&mut f, Key::ArrowDown);
+        go(&mut f, Key::ArrowUp);
+        go(&mut f, Key::ArrowUp);
+        assert!(game.starts_with("all:game:"), "{game}");
+        game
+    };
+    assert_ne!(first(HomeOrder::Ascending), first(HomeOrder::Descending));
+}
+
+fn showcase_tip() -> crate::ui::home::tip::TipView {
+    use crate::ui::home::tip::{TipSays, TipView};
+    use rubylight_native_api::advice::{Change, Codec};
+    let (from, to) = (Codec::Av1, Codec::Hevc);
+    TipView::new("Desk".into(), TipSays::Done(Change::Codec { from, to }))
+}
+
+fn asks_to_pair(f: &mut Frames) {
+    use crate::ui::tests::harness::{approving_frames, tv_request};
+    let native = &mut f.hosts.list[0].native;
+    native.pairing_requests = vec![tv_request("a1")];
+    native.capabilities = approving_frames(true).hosts.list[0].native.capabilities.clone();
+    assert!(!f.hosts.list[0].waiting_to_pair().is_empty());
+}
+
+/// The longest tip still leaves the name under the bar and its own words over the window's end.
+#[test]
+fn showcase_has_room_for_a_long_tip() {
+    use crate::ui::home::tip::{TipSays, TipView};
+    use rubylight_native_api::advice::{Change, Kind};
+    let mut finding = crate::ui::tests::tip_tests::finding();
+    (finding.kind, finding.change) = (Kind::Router, Change::Router);
+    let mut f = sliding_home(true);
+    f.l.tip = Some(TipView::new(
+        "Desk".into(),
+        TipSays::Finding(Box::new(finding)),
+    ));
+    settled(&mut f);
+    shoot_page(&mut f, "showcase-tip-long");
+    let line = |f: &Frames, text: &str| f.placed.iter().find(|(t, ..)| t == text).map(|p| p.1);
+    let status = line(&f, "Running on Living Room PC").expect("the line over the name");
+    assert!(status.top() >= 78.0, "{status:?}");
+    assert_eq!(go(&mut f, Key::ArrowDown), "tip-main");
+    let at = rect_of(&f, focused(&f).expect("a focus"));
+    assert!(at.bottom() <= f.size.y - 30.0, "{at:?}");
+}
+
+/// What a PC has to say stands under Play on Showcase's first screen: Down stops there on the way to the
+/// games, and answering brings the row back.
+#[test]
+fn showcase_has_its_notes_between_play_and_the_games() {
+    let play = "hero-play";
+    for (name, key) in [
+        ("tip", "tip-main"),
+        ("setup", "setup-card-dismiss"),
+        ("pairing", "pairing-banner"),
+    ] {
+        let mut f = sliding_home(true);
+        let without = f.l.slides_row;
+        let id = f.l.hero.as_ref().expect("a game").host;
+        match name {
+            "tip" => f.l.tip = Some(showcase_tip()),
+            "setup" => f.l.settings.setup_card_host = Some(id),
+            _ => {
+                asks_to_pair(&mut f);
+            }
+        }
+        settled(&mut f);
+        assert_eq!(f.l.focused_key.as_deref(), Some(play), "{name}");
+        shoot_page(&mut f, &format!("showcase-{name}"));
+        assert!(f.l.slides_row > without, "{name}");
+        let foot = rect_of(&f, Id::unique(play)).bottom();
+
+        assert_eq!(go(&mut f, Key::ArrowDown), key);
+        assert_eq!(f.l.page_scrolled, 0.0, "{name}");
+        let at = rect_of(&f, focused(&f).expect("a focus"));
+        assert!(
+            at.top() > foot && at.bottom() <= f.size.y - 30.0,
+            "{name}: {at:?}"
+        );
+        assert_eq!(go(&mut f, Key::ArrowUp), play, "{name}");
+        go(&mut f, Key::ArrowDown);
+        assert!(go(&mut f, Key::ArrowDown).starts_with("mine:"), "{name}");
+        let row = f.l.page_scrolled;
+        assert!((row - f.l.slides_row).abs() < 1.0, "{name}: {row}");
+        shoot_page(&mut f, &format!("showcase-{name}-row"));
+        assert_eq!(go(&mut f, Key::ArrowUp), play, "{name}");
+        assert_eq!(f.l.page_scrolled, 0.0, "{name}");
+
+        if name == "setup" {
+            go(&mut f, Key::ArrowDown);
+            assert_eq!(go(&mut f, Key::Enter), play);
+            assert_eq!(f.l.slides_row, without);
+        }
+    }
+}
+
+/// High contrast has plain ground under the hints, where nothing of the page shows: the notes end over it.
+#[test]
+fn showcase_keeps_its_notes_whole_in_high_contrast() {
+    let mut f = sliding_home(true);
+    f.l.settings.high_contrast = true;
+    f.l.tip = Some(showcase_tip());
+    settled(&mut f);
+    assert_eq!(go(&mut f, Key::ArrowDown), "tip-main");
+    assert_eq!(f.l.page_scrolled, 0.0);
+    shoot_page(&mut f, "showcase-tip-high-contrast");
+}
+
+/// A device that asks to pair while the player is at the games moves nothing there.
+#[test]
+fn a_note_that_comes_while_at_the_games_waits_for_the_first_screen() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowDown);
+    let (row, scrolled) = (f.l.slides_row, f.l.page_scrolled);
+    asks_to_pair(&mut f);
+    settled(&mut f);
+    assert_eq!((f.l.slides_row, f.l.page_scrolled), (row, scrolled));
+    assert!(!shows(&f, "TV wants to pair"));
+    assert_eq!(go(&mut f, Key::ArrowUp), "hero-play");
+    assert!(shows(&f, "TV wants to pair"), "{:?}", f.drawn);
 }

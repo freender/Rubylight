@@ -1510,15 +1510,6 @@ pub(super) fn draw_controls_sections(
             ui,
             s,
             rows,
-            &["home_wide_cards"],
-            "Wide cards on Home",
-            "Your games shows wide pictures, four side by side. Off shows covers.",
-            |ui, s| toggle(ui, &mut s.home_wide_cards),
-        );
-        setting_row(
-            ui,
-            s,
-            rows,
             &["games_outside"],
             "Show games outside Nightjar",
             if cfg!(target_os = "tvos") {

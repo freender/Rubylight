@@ -12,7 +12,7 @@ mod head;
 mod hints;
 mod tabs;
 mod tools;
-pub(super) use tools::pc_dot;
+pub(super) use tools::{TOP_VIEW, pc_dot};
 
 /// A button of the bar, square.
 pub(crate) const BACK_SIZE: f32 = t::SIZE_TOUCH_MIN;
@@ -98,7 +98,7 @@ pub(super) struct Parts<'a> {
     pub current: Option<usize>,
     pub field: f32,
     pub picker: f32,
-    /// Split screen's button beside the picker, with the gap before it; 0 where it is not offered.
+    /// Split screen's button beside the picker or View's beside Search, with the gap before it; 0 without.
     pub split: f32,
     /// Help and Quit, with the gap before them.
     pub tools: f32,
@@ -481,7 +481,8 @@ impl Launcher {
             } else {
                 0.0
             },
-            split: if splits_screen(self.tv, view) {
+            // A TV has no split screen, and only a TV has Showcase's View.
+            split: if splits_screen(self.tv, view) || self.showcase_shows() {
                 GAP + bar.height()
             } else {
                 0.0
@@ -615,6 +616,9 @@ impl Launcher {
                 bar.height()
             };
             let search = Rect::from_min_max(pos2(end - width, bar.top()), pos2(end, bar.bottom()));
+            if self.showcase_shows() {
+                self.view_button(ui, square(search.left() - GAP, bar));
+            }
             self.search_in_bar = fit.field;
             self.search_button(ui, search, fit.field);
             self.pc_picker(ui, picker, view);

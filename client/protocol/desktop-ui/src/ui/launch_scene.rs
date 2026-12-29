@@ -353,7 +353,7 @@ impl Launcher {
 
     /// Whether a start looks as the sliding Home it comes from.
     pub fn launch_slides(&self) -> bool {
-        self.tv && self.slides
+        self.showcase()
     }
 
     /// A start under way as [`front`] shows it. Whether it was cancelled on the screen.

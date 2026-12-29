@@ -58,7 +58,7 @@ fn platform_day() -> fn(u64) -> i64 {
 impl Launcher {
     /// Whether a game's page is the one that goes with a sliding Home.
     pub(in crate::ui) fn game_slides(&self) -> bool {
-        self.tv && self.slides && matches!(self.screen, Screen::Game { .. })
+        self.showcase() && matches!(self.screen, Screen::Game { .. })
     }
 
     /// Back on that page, from what is down there to Play. False on the first screen.

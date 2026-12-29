@@ -2,6 +2,8 @@
 
 use super::*;
 
+/// Showcase's View, as the focus knows it.
+pub(in crate::ui) const TOP_VIEW: &str = "top-view";
 /// The search field's width in the bar.
 pub(super) const FIELD_W: f32 = 216.0;
 /// The picker's sides, its dot, and the air between its parts.
@@ -214,6 +216,17 @@ impl Launcher {
         self.focus_chrome(&response, "top-split-screen");
         if response.clicked() && !on {
             self.open(Screen::SplitScreen);
+        }
+    }
+
+    /// Showcase's View: its headings have no room for the button that other layouts have beside one.
+    pub(super) fn view_button(&mut self, ui: &mut Ui, rect: Rect) {
+        let said = tr("View");
+        let face = Face::new(Some(Icon::Grid), "", Tone::Quiet, Size::CONTROL).said(said);
+        let response = button_in(ui, rect, Id::unique(TOP_VIEW), face, true).on_hover_text(said);
+        self.focus_chrome(&response, TOP_VIEW);
+        if response.clicked() {
+            self.open_menu(Dialog::HomeView, Anchor::Below(rect), TOP_VIEW.into());
         }
     }
 

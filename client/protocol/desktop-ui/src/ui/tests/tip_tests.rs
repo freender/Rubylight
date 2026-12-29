@@ -5,7 +5,7 @@ use rubylight_native_api::advice::{Change, Codec, Finding, Kind, Place, Setup, S
 
 const SENTENCE: &str = "On this device, HEVC pictures are shown 3 ms sooner than AV1.";
 
-fn finding() -> Finding {
+pub(super) fn finding() -> Finding {
     let side = |shown_ms| Side {
         streams: 6,
         minutes: 190,

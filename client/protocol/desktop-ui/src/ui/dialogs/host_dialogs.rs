@@ -416,14 +416,27 @@ impl Launcher {
                 let group = console::shown_group(s.home_group, entries);
                 let sorts = console::offered_sorts(entries);
                 let sort = console::Sort::shown(s, entries).by;
+                let layout = self.home_layout();
+                let layouts = HomeLayout::offered(self.offers_showcase());
+                // Showcase has all games in one part, and a row of its own.
+                let second = if layout == HomeLayout::Showcase {
+                    let cards = if s.home_wide_cards {
+                        en("Wide cards")
+                    } else {
+                        en("Covers")
+                    };
+                    MenuRow::choice(Icon::Gamepad, en("Your games"), cards)
+                } else {
+                    MenuRow::choice(Icon::Folder, en("Group by"), group.label())
+                };
                 let mut rows = vec![
-                    MenuRow::choice(Icon::Grid, en("Layout"), s.home_layout.label()),
-                    MenuRow::choice(Icon::Folder, en("Group by"), group.label()),
+                    MenuRow::choice(Icon::Grid, en("Layout"), layout.label()),
+                    second,
                     MenuRow::choice(Icon::Sliders, en("Sort by"), sort.label()),
                     MenuRow::choice(Icon::Down, en("Order"), s.home_order.label()),
                 ];
                 // A list's lines have one size, so Card size shows only for the covers' layouts.
-                if s.home_layout != HomeLayout::List {
+                if layout != HomeLayout::List {
                     rows.push(MenuRow::choice(
                         Icon::Monitor,
                         en("Card size"),
@@ -445,7 +458,16 @@ impl Launcher {
                     MenuOutcome::Chosen(n) => {
                         let s = &mut self.settings;
                         match n {
-                            0 => s.home_layout = next_of(&HomeLayout::ALL, s.home_layout),
+                            0 => {
+                                s.home_layout = next_of(layouts, layout);
+                                // Showcase starts at its first screen, the others at their stage.
+                                if [layout, s.home_layout].contains(&HomeLayout::Showcase) {
+                                    self.page_to_top = ToTop::Now;
+                                }
+                            }
+                            1 if layout == HomeLayout::Showcase => {
+                                s.home_wide_cards = !s.home_wide_cards;
+                            }
                             1 => s.home_group = next_of(&groups, group),
                             2 => s.home_sort = next_of(&sorts, sort),
                             3 => s.home_order = next_of(&HomeOrder::ALL, s.home_order),

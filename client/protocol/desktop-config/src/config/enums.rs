@@ -771,6 +771,9 @@ pub enum HomeLayout {
     /// Every game of a row as a line of its own: a small cover, the title, its store and when it
     /// was last played.
     List,
+    /// Apple TV: one game over the whole screen, then a row of the player's games, then all of them. Other
+    /// devices show Rows.
+    Showcase,
     /// One line per row, as many covers as fit and an "All N" tile for the rest. Also what an
     /// unknown value reads as; keep it last: serde wants the catch-all there.
     #[default]
@@ -779,12 +782,18 @@ pub enum HomeLayout {
 }
 
 impl HomeLayout {
-    pub const ALL: [Self; 3] = [Self::Grid, Self::List, Self::Rows];
+    const ALL: [Self; 4] = [Self::Grid, Self::List, Self::Rows, Self::Showcase];
+
+    /// The layouts to choose from, with [`Self::Showcase`] where the device has it.
+    pub fn offered(showcase: bool) -> &'static [Self] {
+        &Self::ALL[..if showcase { 4 } else { 3 }]
+    }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Grid => labels::GRID,
             Self::List => labels::LIST,
+            Self::Showcase => labels::SHOWCASE,
             Self::Rows => labels::ROWS,
         }
     }

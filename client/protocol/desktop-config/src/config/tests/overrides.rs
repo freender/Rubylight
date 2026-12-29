@@ -563,6 +563,12 @@ fn home_view_keeps_the_rows_per_store_until_chosen_and_reads_back() {
         )
     );
     assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), set);
+    let showcase: Settings = serde_json::from_str(r#"{"home_layout":"showcase"}"#).unwrap();
+    assert_eq!(showcase.home_layout, HomeLayout::Showcase);
+    assert_eq!(
+        serde_json::to_value(showcase).unwrap()["home_layout"],
+        serde_json::json!("showcase")
+    );
     // By type is Android's "type" too.
     let by_collection: Settings = serde_json::from_str(r#"{"home_group":"collection"}"#).unwrap();
     assert_eq!(by_collection.home_group, HomeGroup::Collection);

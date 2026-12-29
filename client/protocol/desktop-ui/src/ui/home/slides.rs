@@ -1,4 +1,4 @@
-//! Prototype: a TV's Home as three screens that slide. The first is the art of the game to go on with, its
+//! Showcase, an Apple TV's Home as three screens that slide. The first is the art of the game to go on with, its
 //! name and Play; Down slides up a row of the player's games, whose art and name follow the focus; Down again
 //! slides up all games. Up and Back go the same way back.
 
@@ -33,6 +33,8 @@ pub(in crate::ui) const WORD_GAP: f32 = 10.0;
 pub(in crate::ui) const PLAY_AT: f32 = 0.648;
 /// The room from the name to the row's heading that Play and its word take on the first screen.
 const PLAY_ROOM: f32 = PLAY_OVER + PLAY_SIZE + WORD_GAP + 34.0;
+/// The most what a PC has to say takes of the first screen's width.
+const NOTE_W: f32 = 560.0;
 /// How many wide cards stand side by side.
 const WIDE_CARDS: f32 = 4.0;
 
@@ -109,17 +111,48 @@ impl Place {
 }
 
 impl Launcher {
-    /// Whether Home slides: on a TV with a game to show and no PC that asks for something first.
-    pub(super) fn home_slides(&self, view: &View<'_>, data: &HomeData) -> bool {
-        self.tv
-            && self.slides
-            && data.hero.is_some()
-            && !data.library.shown().is_empty()
-            && view
-                .hosts
-                .list
-                .iter()
-                .all(|h| h.waiting_to_pair().is_empty())
+    /// Whether this device has the Showcase layout.
+    pub(in crate::ui) fn offers_showcase(&self) -> bool {
+        self.tv && self.apple_tv
+    }
+
+    /// Home's layout on this device.
+    pub(in crate::ui) fn home_layout(&self) -> HomeLayout {
+        match self.settings.home_layout {
+            HomeLayout::Showcase if !self.offers_showcase() => HomeLayout::Rows,
+            layout => layout,
+        }
+    }
+
+    /// Whether Home, a game's page and a start are Showcase's.
+    pub(in crate::ui) fn showcase(&self) -> bool {
+        self.home_layout() == HomeLayout::Showcase
+    }
+
+    /// Whether Home is on the screen as Showcase, with its View in the bar.
+    pub(in crate::ui) fn showcase_shows(&self) -> bool {
+        self.showcase()
+            && self.screen == Screen::Home
+            && self.work_host.is_none()
+            && self.slides_row > 0.0
+    }
+
+    /// Whether Home slides: in Showcase, with a game to show.
+    pub(super) fn home_slides(&self, data: &HomeData) -> bool {
+        self.showcase() && data.hero.is_some() && !data.library.shown().is_empty()
+    }
+
+    /// The View menu gives the focus back to its button, which is another one after a change to or from
+    /// Showcase.
+    pub(super) fn keep_view_focus(&mut self, showcase: bool) {
+        let (gone, here) = if showcase {
+            ("home-view", chrome::TOP_VIEW)
+        } else {
+            (chrome::TOP_VIEW, "home-view")
+        };
+        if self.restore_key.as_deref() == Some(gone) {
+            self.restore_key = Some(here.into());
+        }
     }
 
     pub(super) fn slides(
@@ -138,6 +171,16 @@ impl Launcher {
         let lead = self.lead(ui, view, sources, data, commands);
 
         let entries = data.library.shown();
+        let sorted = cached_home_rows(
+            &ctx,
+            &data.library,
+            sources,
+            &self.settings,
+            HomeGroup::None,
+            &self.recents,
+        );
+        let sorted = sorted.rows.iter().flat_map(|row| &row.game_indices);
+        let sorted: Vec<&console::Entry> = sorted.map(|&n| &entries[n]).collect();
         let stars = starred_games(data);
         let mine = my_games(data, &stars);
         self.keep_row_focus(ui, &mine);
@@ -155,6 +198,25 @@ impl Launcher {
         let foot = if wide { WIDE_FOOT } else { ROW_FOOT };
         let rests = frame::page_rect(&ctx).height() - foot - size.y - shelves::HEAD_H;
         let peeks = (window.height() * PEEK).max(rests + 1.0);
+        // The name stays in the window until all games push it out.
+        // A low row leaves more room over it than Play has under the name.
+        let name_foot = (rests - NAME_GAP).min(peeks - PLAY_ROOM);
+        // What a PC has to say stands under Play, where the row peeks in: that is a screen further down then.
+        let notes = self.slides_notes(ui, view, window.top() - top);
+        let notes_foot = if frame::runs_under_hints(&ctx) {
+            window.height() - safe_area::safe_area(&ctx).bottom
+        } else {
+            frame::page_rect(&ctx).height()
+        };
+        // They end in air for a shelf under them.
+        let notes_top = notes_foot + space::S - notes.y;
+        let noted = notes.y > 0.0;
+        let peeks = if noted { window.height() } else { peeks };
+        let raised = if noted {
+            (name_foot - (notes_top - PLAY_ROOM)).max(0.0)
+        } else {
+            0.0
+        };
         self.slides_row = peeks - rests;
         let row = top + self.slides_row;
         let second = row + window.height();
@@ -191,15 +253,22 @@ impl Launcher {
         }
 
         let first_game = mine.first().map(|item| item.key.clone());
-        if on(&before, HERO) && self.slides_go(ui, Key::ArrowDown) {
+        let on_note = self.on_note();
+        let note = self.note_key(view).filter(|_| noted);
+        if on(&before, "top-") && self.slides_go(ui, Key::ArrowDown) {
+            // What lies straight below the bar's end is a game, not Play.
+            self.slides_buttons();
+        } else if on(&before, HERO) && self.slides_go(ui, Key::ArrowDown) {
+            self.restore_key = note.map(str::to_owned).or(first_game);
+        } else if on_note && self.leaves_card && self.slides_go(ui, Key::ArrowDown) {
             self.restore_key = first_game;
+        } else if on_note && self.slides_go(ui, Key::ArrowUp) {
+            self.slides_buttons();
         } else if on(&before, MINE) && self.slides_go(ui, Key::ArrowUp) {
             self.slides_home();
         }
 
-        // The name stays in the window until all games push it out.
-        // A low row leaves more room over it than Play has under the name.
-        let foot = window.top() + (rests - NAME_GAP).min(peeks - PLAY_ROOM) - past_row;
+        let foot = window.top() + name_foot - raised * (1.0 - to_row) - past_row;
         ui.scope(|ui| {
             ui.multiply_opacity(1.0 - along);
             if let Some(lead) = &lead {
@@ -259,9 +328,72 @@ impl Launcher {
         // All games leave the art as it is.
         let follow = self.follow.clone();
         ui.add_space(second - ui.cursor().top());
-        self.all_games_slide(ui, view, entries, &stars, second, commands);
+        self.all_games_slide(ui, view, &sorted, &stars, second, commands);
         if on(&self.focused_key, GAME) {
             self.follow = follow;
+        }
+
+        if to_row < 1.0 {
+            if noted {
+                frame::unshade_hints(&ctx, 1.0 - to_row);
+            }
+            self.draw_notes(ui, view, top + notes_top, 1.0 - to_row, commands);
+        }
+        if self.on_note() {
+            self.follow = Follow::default();
+            if self.focused_key != before || self.slides_settles {
+                slide(ui, top);
+            }
+        }
+    }
+
+    /// The room for what a PC or another device has to say. It changes only while the first screen shows, or
+    /// the row would move under the player, and stays while a menu hides the tip.
+    fn slides_notes(&mut self, ui: &Ui, view: &View<'_>, scrolled: f32) -> Vec2 {
+        let failed = |host: &Host| host.native.error.is_some();
+        let some = self.note_key(view).is_some() || view.hosts.list.iter().any(failed);
+        if scrolled <= 0.5 && matches!(self.dialog, Dialog::None) {
+            if !some {
+                self.slides_notes = Vec2::ZERO;
+            } else if self.slides_notes == Vec2::ZERO {
+                // Drawn once unseen for its size.
+                self.slides_notes = vec2(1.0, 1.0);
+                ui.ctx().request_repaint();
+            }
+        }
+        self.slides_notes
+    }
+
+    /// Draws them in the middle of the page with their top at `y`, as far there as `shown` says.
+    fn draw_notes(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        y: f32,
+        shown: f32,
+        commands: &mut Vec<Command>,
+    ) {
+        let size = self.slides_notes;
+        if size == Vec2::ZERO {
+            return;
+        }
+        let page = ui.available_rect_before_wrap();
+        let left = page.center().x - size.x / 2.0;
+        let room = Rect::from_min_size(pos2(left, y), vec2(NOTE_W.min(page.width()), size.y));
+        let mut inside = ui.new_child(
+            UiBuilder::new()
+                .id_salt("home-notes")
+                .max_rect(room)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        inside.spacing_mut().item_spacing.y = 0.0;
+        let measured = size.y > 1.0;
+        inside.multiply_opacity(if measured { shown } else { 0.0 });
+        self.home_notes(&mut inside, view, commands);
+        let drawn = inside.min_rect().size();
+        if drawn.y > 1.0 && (drawn - size).abs().max_elem() > 0.5 {
+            self.slides_notes = drawn;
+            ui.ctx().request_repaint();
         }
     }
 
@@ -269,7 +401,7 @@ impl Launcher {
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
-        entries: &[console::Entry],
+        entries: &[&console::Entry],
         stars: &Stars<'_>,
         second: f32,
         commands: &mut Vec<Command>,
@@ -280,8 +412,9 @@ impl Launcher {
 
         let grid = CoverGrid::on(ui, self.grid_cover(&ctx));
         let count = entries.len();
-        let caption =
-            |line: usize| Caption::for_row(entries[grid.row(line, count)].iter().map(badge_of));
+        let caption = |line: usize| {
+            Caption::for_row(entries[grid.row(line, count)].iter().map(|e| badge_of(e)))
+        };
         // The first line is always there for Down to go to.
         let mut pinned = vec![0];
         let mut left = false;

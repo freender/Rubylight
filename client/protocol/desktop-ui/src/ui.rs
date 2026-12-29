@@ -293,8 +293,6 @@ pub struct Launcher {
     hero: Option<home::Hero>,
     /// The game a TV's stage follows the focus to.
     follow: home::Follow,
-    /// Prototype: Home is two screens that slide, on an Apple TV.
-    slides: bool,
     /// The game of the first screen that was left for all games, and whether the focus is on their first line.
     slides_left: Option<String>,
     slides_first_line: bool,
@@ -306,6 +304,8 @@ pub struct Launcher {
     /// How far down the row of games is on a Home that slides, 0 on any other page, and whether its Play is on.
     slides_row: f32,
     slides_play: bool,
+    /// The room its first screen keeps for what a PC or another device has to say, none without that.
+    slides_notes: Vec2,
     /// Whether the focus is under the first screen of a sliding game page, and where the first row of each
     /// column there starts.
     game_down: bool,
@@ -601,7 +601,6 @@ impl Launcher {
             header_width: 0.0,
             hero: None,
             follow: Default::default(),
-            slides: cfg!(target_os = "tvos"),
             slides_left: None,
             slides_first_line: false,
             slides_order: Vec::new(),
@@ -609,6 +608,7 @@ impl Launcher {
             slides_settles: false,
             slides_row: 0.0,
             slides_play: false,
+            slides_notes: Vec2::ZERO,
             game_down: false,
             game_tops: Vec::new(),
             work_host: None,

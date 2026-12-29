@@ -12,7 +12,11 @@ Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s V
 
 Under **Settings › Mouse & keyboard**, turn off **Auto-open keyboard for text fields** to open the keyboard manually. With a paired keyboard, **Right Option as Windows key** sends that key to the PC.
 
-**Your games** on Home shows wide pictures, four side by side. Turn off **Settings › App › Wide cards on Home** for covers.
+### Showcase
+
+Home has a layout of its own on Apple TV. Choose **View › Layout › Showcase**, with **View** at the first library row. It opens on the game to go on with. Down leads to **Your games**: the last played one, your favourites, then other recent games. Down again leads to **All games**. Up and Back go the same way back.
+
+In Showcase, **View** is in the bar, left of **Search**. **Your games** there switches the row between wide cards and covers. **Sort by**, **Order** and **Card size** apply to all games. Choose another **Layout** to leave Showcase.
 
 ### Siri Remote as a mouse
 

@@ -397,7 +397,7 @@ pub struct Settings {
     pub home_layout: HomeLayout,
     pub home_group: HomeGroup,
     pub home_card_size: CardSize,
-    /// Apple TV: Home's row of the player's games shows wide art, not covers.
+    /// Home's View: Showcase's row of the player's games shows wide art, not covers.
     pub home_wide_cards: bool,
     /// iPhone and iPad: the games show in the device's own search. Apple TV: the last played ones
     /// show on the Top Shelf (`nightjar_policy::games_outside`;
@@ -737,6 +737,7 @@ pub(super) mod labels {
     pub const GRID: &str = en("Grid");
     pub const LIST: &str = en("List");
     pub const ROWS: &str = en("Rows");
+    pub const SHOWCASE: &str = en("Showcase");
     pub const STORE: &str = en("Store");
     pub const TYPE: &str = en("Type");
     pub const COLLECTION: &str = en("Collection");

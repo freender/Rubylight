@@ -5783,7 +5783,7 @@ android_key = "checkbox_small_icon_mode"
 key = "home_wide_cards"
 rust_type = "bool"
 default_expr = "true"
-scope = "global"
+scope = "ui_state"
 override_allowed = false
 
 [[desktop_setting]]
