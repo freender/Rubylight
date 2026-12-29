@@ -1,4 +1,4 @@
-//! Prototype: a game's page on a TV whose Home slides. First its art over the whole window with the name, a
+//! Prototype: a game's page that goes with a sliding Home. First its art over the whole window with the name, a
 //! round Play and a line of facts; Down slides up what else today's page has, Up and Back go back to Play.
 
 use nightjar_policy::game_info::cache::Facts;
@@ -10,6 +10,8 @@ use crate::ui::home::slides::{self, DIM, HERO, Lead, PLAY_AT, PLAY_OVER, PLAY_SI
 const FACTS_OVER: f32 = 22.0;
 const FACT_PAD: f32 = 22.0;
 const FACT_PAD_LEAST: f32 = 8.0;
+/// About how high they are.
+const FACTS_H: f32 = 44.0;
 
 /// What the first screen leaves for the rest of the page to do.
 pub(super) struct Front {
@@ -120,16 +122,24 @@ impl Launcher {
             ui.interact(title, Id::unique("game-title"), Sense::hover())
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &hero.title));
             let word = at.y + PLAY_SIZE / 2.0 + WORD_GAP + t::TYPE_BODY_LINE;
-            facts_line(ui, facts, pos2(at.x, word + FACTS_OVER));
-            let end = second - safe_area::safe_area(&ctx).bottom;
+            let end = if self.tv {
+                second - safe_area::safe_area(&ctx).bottom
+            } else {
+                top + frame::page_rect(&ctx).height()
+            };
             let more = Rect::from_center_size(
                 pos2(at.x, end - slides::MORE / 2.0),
                 Vec2::splat(slides::MORE),
             );
             let mark = icons::shapes(Icon::Down, more, *ON_SURFACE_VARIANT);
             ui.painter().extend(mark);
+            // A low window has no room for them.
+            if self.tv || word + FACTS_OVER + FACTS_H <= more.top() {
+                facts_line(ui, facts, pos2(at.x, word + FACTS_OVER));
+            }
         });
         self.bar_mark(ui, shown);
+        self.way_back(ui, view, top);
         let down = self.game_down;
         let problem = lead.problem;
         self.slide_actions(ui, view, sources, hero, problem, at, shown, down, commands);
@@ -164,9 +174,10 @@ impl Launcher {
             return;
         };
         let entered = !std::mem::replace(&mut self.game_down, true);
+        let keys = self.tv || self.input_source != crate::input_source::InputSource::None;
         let moved = entered || front.settles || self.focused_key != front.before;
         let room = frame::page_rect(ui.ctx()).height() - frame::focus_foot(ui.ctx());
-        if moved && at.bottom() - front.second <= room {
+        if keys && moved && at.bottom() - front.second <= room {
             slides::slide(ui, front.second);
         }
     }
@@ -191,10 +202,20 @@ fn facts_line(ui: &Ui, facts: &[(String, &'static str)], at: Pos2) {
             (value, name)
         })
         .collect();
+    // Those that have no room are left out, the last first.
+    let mut set = set;
     let wide: Vec<f32> = set
         .iter()
         .map(|(value, name)| value.size().x.max(name.size().x))
         .collect();
+    let mut fits = 0.0;
+    let fitting = wide.iter().take_while(|wide| {
+        fits += **wide + 2.0 * FACT_PAD_LEAST;
+        fits <= ui.available_width()
+    });
+    let fitting = fitting.count();
+    set.truncate(fitting);
+    let wide = &wide[..fitting];
     let words: f32 = wide.iter().sum();
     let sides = 2.0 * set.len().max(1) as f32;
     let room = ui.available_width() - words;

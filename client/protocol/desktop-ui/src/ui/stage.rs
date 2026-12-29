@@ -29,6 +29,9 @@ const UPRIGHT_FOOT: f32 = 74.0;
 /// The widest an upright stage's cover gets at the end side, over the words, and the air around it.
 const UPRIGHT_COVER: f32 = 148.0;
 const UPRIGHT_AIR: f32 = 12.0;
+/// How much of an upright window art takes that fills any other, and how far over its end words start.
+const WHOLE_UPRIGHT: f32 = 0.6;
+const WHOLE_WORDS: f32 = 90.0;
 /// The highest any cover is drawn: what covers are kept for.
 pub(super) const COVER_MOST: f32 = crate::hosts::COVER_POINTS[1];
 /// A launch's cover: its share of the window's height, and on an upright screen the most it gets.
@@ -503,6 +506,21 @@ pub(super) fn backdrop(
 pub(super) fn backdrop_whole(ui: &Ui, id: Id, game: Id, picture: Picture, rect: Rect, ground: f32) {
     let fade = Fade::step(ui.ctx(), id, game, picture);
     if matches!((&fade.now, &fade.was), (Picture::Plain, None)) {
+        return;
+    }
+    if is_upright(ui.ctx()) {
+        // Wide art would be cut to a strip there: it is over the words instead.
+        let art = rect.with_max_y(rect.top() + rect.height() * WHOLE_UPRIGHT);
+        fade.paint(ui, art, Spread::Upright, art);
+        let above = if Form::of(ui.ctx()) == Form::Phone {
+            Above::Buttons
+        } else {
+            Above::Bar
+        };
+        let safe = safe_area::safe_area(ui.ctx()).top;
+        art::paint_scrim_upright(ui, art, safe, above, art.bottom() - WHOLE_WORDS);
+        let ink = frame::canvas(ui.ctx()).gamma_multiply(0.25 * ground);
+        ui.painter().rect_filled(art, 0.0, ink);
         return;
     }
     fade.paint(ui, rect, Spread::Whole, rect);

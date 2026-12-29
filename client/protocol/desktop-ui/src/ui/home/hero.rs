@@ -149,9 +149,10 @@ pub(in crate::ui) fn live_running(host: &Host, state: &PlayState) -> bool {
 }
 
 impl Launcher {
-    /// A TV's stage turns to the game the focus rests on; elsewhere it stays with the one to continue.
+    /// A TV's stage turns to the game the focus rests on, and so does Showcase for keys and controllers; elsewhere it stays with the one to continue.
     pub(super) fn follow(&mut self, ctx: &egui::Context, host: u64, app: u32, title: &str) {
-        if !self.tv {
+        let keys = self.input_source != crate::input_source::InputSource::None;
+        if !self.tv && !(keys && self.showcase()) {
             return;
         }
         let game = Hero {

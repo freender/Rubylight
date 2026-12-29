@@ -450,7 +450,7 @@ impl Launcher {
                         en("Off")
                     };
                     rows.push(MenuRow::choice(Icon::Star, en("Steam favourites"), on));
-                    if s.games_outside {
+                    if self.apple_tv && s.games_outside {
                         let shelf = if s.top_shelf_your_games {
                             en("Your games")
                         } else {

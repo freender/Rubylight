@@ -65,11 +65,7 @@ fn tvos_dialog_lost_focus_recovers_to_dialog_never_background_page() {
 fn tvos_closing_game_menu_and_removing_focused_pc_recover_focus() {
     let mut f = apple_tv_home();
     let host_id = f.hosts.list[0].id;
-    let app_id = f.hosts.list[0]
-        .library()
-        .expect("library")
-        .games[0]
-        .app_id;
+    let app_id = f.hosts.list[0].library().expect("library").games[0].app_id;
 
     // Open and close a game menu on the game details page.
     f.l.open(Screen::Game {

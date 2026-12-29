@@ -704,6 +704,9 @@ fn home_view_changes_layout_grouping_and_card_size_in_place() {
         commands.iter().any(|c| matches!(c, Command::SaveSettings)),
         "the choice is saved"
     );
+    assert_eq!(f.l.settings.home_layout, HomeLayout::Showcase);
+    let at = row(&f, "Layout");
+    f.click_at(at.center(), egui::PointerButton::Primary);
     assert_eq!(f.l.settings.home_layout, HomeLayout::Grid);
     assert!(
         matches!(f.l.dialog, Dialog::HomeView),
@@ -865,6 +868,8 @@ fn home_view_changes_layout_grouping_and_card_size_in_place() {
         "back with the covers: {:?}",
         f.drawn
     );
+    let at = row(&f, "Layout");
+    f.click_at(at.center(), egui::PointerButton::Primary);
     let at = row(&f, "Layout");
     f.click_at(at.center(), egui::PointerButton::Primary);
     assert_eq!(f.l.settings.home_layout, HomeLayout::Grid);

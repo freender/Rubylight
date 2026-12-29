@@ -1416,7 +1416,11 @@ mod tests {
         let two = vec![device("1-1"), device("1-2")];
         let mut replacement = two.clone();
         replacement[0].pid += 1;
-        for label in ["Attach", "Hide", "Automatically forward all devices of this model"] {
+        for label in [
+            "Attach",
+            "Hide",
+            "Automatically forward all devices of this model",
+        ] {
             let held = pressed_across(label, draw(two.clone()), draw(two.clone()));
             assert_eq!(held.len(), 1, "{label} on an unchanged list: {held:?}");
             let moved = pressed_across(label, draw(two.clone()), draw(two[1..].to_vec()));

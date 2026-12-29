@@ -32,7 +32,8 @@ impl egui::Plugin for Coast {
             && !ui.input(|i| i.pointer.primary_down())
             && let Some(usual) = self.click.take()
         {
-            ui.ctx().options_mut(|o| o.input_options.max_click_duration = usual);
+            ui.ctx()
+                .options_mut(|o| o.input_options.max_click_duration = usual);
         }
     }
 

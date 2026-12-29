@@ -2447,9 +2447,9 @@ fn showcase_is_chosen_and_left_in_view() {
     assert!(f.ctx.read_response(bar_view).is_none());
 }
 
-/// Settings that come from an Apple TV leave every other device with Rows.
+/// Settings that come from another device leave an LG TV with Rows.
 #[test]
-fn only_an_apple_tv_has_showcase() {
+fn an_lg_tv_has_no_showcase() {
     use crate::config::HomeLayout;
     let mut f = on_an_apple_tv();
     in_showcase(&mut f);

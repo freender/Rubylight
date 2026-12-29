@@ -375,7 +375,7 @@ impl Launcher {
     }
 
     fn bar_scrolled(&self, ctx: &egui::Context) -> f32 {
-        if self.screen == Screen::Home && self.slides_row > 0.0 {
+        if self.tv && self.screen == Screen::Home && self.slides_row > 0.0 {
             // It stays over the row of games and goes with that.
             (self.page_scrolled - self.slides_row).max(0.0)
         } else if frame::bar_slides(ctx) {
@@ -403,12 +403,17 @@ impl Launcher {
         let search = square(end, bar);
         let split = splits_screen(self.tv, view);
         let split_w = if split { GAP + bar.height() } else { 0.0 };
-        let room = search.left() - GAP - bar.left() - split_w;
+        let views = self.showcase_shows();
+        let view_w = if views { GAP + bar.height() } else { 0.0 };
+        let room = search.left() - GAP - bar.left() - split_w - view_w;
         let width = self.picker_width(ui, view).min(room);
         let picker = Rect::from_min_size(bar.min, vec2(width, bar.height()));
         self.pc_picker(ui, picker, view);
         if split {
             self.split_button(ui, square(picker.right() + split_w, bar));
+        }
+        if views {
+            self.view_button(ui, square(search.left() - GAP, bar));
         }
         self.search_button(ui, search, false);
         if let Some(rect) = quit {
@@ -490,12 +495,10 @@ impl Launcher {
             } else {
                 0.0
             },
-            // A TV has no split screen, and only a TV has Showcase's View.
-            split: if splits_screen(self.tv, view) || self.showcase_shows() {
-                GAP + bar.height()
-            } else {
-                0.0
-            },
+            // Split screen, and Showcase's View.
+            split: f32::from(
+                u8::from(splits_screen(self.tv, view)) + u8::from(self.showcase_shows()),
+            ) * (GAP + bar.height()),
             tools: if quiet > 0.0 {
                 GAP / 2.0 + quiet * BACK_SIZE - ICON_OVERHANG
             } else {

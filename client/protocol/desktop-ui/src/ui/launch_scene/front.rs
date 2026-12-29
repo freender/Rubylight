@@ -1,4 +1,4 @@
-//! Prototype: a start on a TV whose Home slides. Play stays where it was pressed, with a ring that turns around
+//! Prototype: a start from a Home that slides. Play stays where it was pressed, with a ring that turns around
 //! it, over the game's art. The launcher shows it until the first picture, the launch curtain after that, and a
 //! start that failed has its way on in Play's place.
 
@@ -188,8 +188,14 @@ fn key_line(ui: &Ui, at: Pos2, keys: &[KeyHint<'_>]) -> Option<Id> {
     for (key, does, cap) in set {
         let size = vec2(cap + does.size().x, KEYS_H);
         let rect = Rect::from_min_size(pos2(x, at.y - KEYS_H / 2.0), size);
-        let response = ui.interact(rect.expand2(vec2(8.0, 0.0)), key.id, Sense::click());
+        let response = ui.interact(rect.expand2(vec2(16.0, 6.0)), key.id, Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, key.does));
+        if key.pieces.is_empty() {
+            // For a finger or a mouse it is a button.
+            let around = rect.expand2(vec2(16.0, 6.0));
+            let round = around.height() / 2.0;
+            ui.painter().rect_filled(around, round, *SURFACE_HIGH);
+        }
         if cap > 0.0 {
             glyphs::paint_hint(ui, pos2(x, at.y), key.pieces);
         }

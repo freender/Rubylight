@@ -365,9 +365,7 @@ impl Control {
                 if rules::replaces(status) {
                     menu_style::note(ui, &say(rules::REPLACES, status));
                 }
-                if pc_on
-                    && let Some(base) = base_rates(ui, status, pc_free)
-                {
+                if pc_on && let Some(base) = base_rates(ui, status, pc_free) {
                     actions.push(UnifiedAction::Pc(Request {
                         enabled: true,
                         base_fps: base,

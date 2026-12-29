@@ -392,7 +392,7 @@ impl Launcher {
         let cancel = Id::unique("launch-cancel");
         let swap = self.settings.swap_face_buttons;
         let mut pieces = self.input_source.back(swap);
-        if pieces.is_empty() {
+        if self.tv && pieces.is_empty() {
             pieces = InputSource::Remote.back(swap);
         }
         let begun = words::begun(&launch.stage) as f32 / words::STEPS as f32;

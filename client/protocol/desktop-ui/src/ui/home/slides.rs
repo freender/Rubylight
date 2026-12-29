@@ -1,4 +1,4 @@
-//! Showcase, an Apple TV's Home as three screens that slide. The first is the art of the game to go on with, its
+//! Showcase, a Home of three screens that slide. The first is the art of the game to go on with, its
 //! name and Play; Down slides up a row of the player's games, whose art and name follow the focus; Down again
 //! slides up all games. Up and Back go the same way back.
 
@@ -40,8 +40,12 @@ pub(in crate::ui) const PLAY_AT: f32 = 0.648;
 const PLAY_ROOM: f32 = PLAY_OVER + PLAY_SIZE + WORD_GAP + 34.0;
 /// The most what a PC has to say takes of the first screen's width.
 const NOTE_W: f32 = 560.0;
-/// How many wide cards stand side by side.
+/// How many wide cards stand side by side at most, about how wide one is where fewer do, and the most of a low
+/// window's height it takes. A phone shows the next one cut, for a finger to go on to.
 const WIDE_CARDS: f32 = 4.0;
+const WIDE_CARD: f32 = 270.0;
+const WIDE_SHARE: f32 = 0.3;
+const WIDE_CARDS_PHONE: f32 = 1.45;
 
 /// The marks that there is more over or under a screen.
 pub(in crate::ui) const MORE: f32 = 16.0;
@@ -57,6 +61,22 @@ pub(in crate::ui) struct Lead {
     pub picture: Picture,
     /// Its PC could not be read: Try again helps.
     pub problem: bool,
+}
+
+/// The width of a wide card in a row with `room` from side to side.
+fn wide_width(ctx: &egui::Context, room: f32) -> f32 {
+    let form = frame::Form::of(ctx);
+    let cards = match form {
+        frame::Form::Tv => WIDE_CARDS,
+        frame::Form::Phone => return (room / WIDE_CARDS_PHONE).floor(),
+        _ => (room / WIDE_CARD).round().clamp(2.0, WIDE_CARDS),
+    };
+    let width = (room - POSTER_GAP * (cards - 1.0)) / cards;
+    if form == frame::Form::Tv {
+        return width.floor();
+    }
+    let most = ctx.content_rect().height() * WIDE_SHARE * 16.0 / 9.0;
+    width.min(most).floor()
 }
 
 pub(in crate::ui) fn slide(ui: &Ui, to: f32) {
@@ -123,9 +143,9 @@ impl Place {
 }
 
 impl Launcher {
-    /// Whether this device has the Showcase layout.
+    /// Whether this device has the Showcase layout: all but an LG TV.
     pub(in crate::ui) fn offers_showcase(&self) -> bool {
-        self.tv && self.apple_tv
+        self.apple_tv || !self.tv
     }
 
     /// Home's layout on this device.
@@ -188,7 +208,7 @@ impl Launcher {
     /// Your games for the Top Shelf, the PC and the app of each, or none where it has the last played ones.
     /// Those that the library does not show are left out: hidden, or of a PC without its list.
     pub fn shelf_row(&self, hosts: &[Host]) -> Option<Vec<(u64, u32)>> {
-        if !self.showcase() || !self.settings.top_shelf_your_games {
+        if !self.apple_tv || !self.showcase() || !self.settings.top_shelf_your_games {
             return None;
         }
         let sources: Vec<_> = hosts.iter().map(Source::of).collect();
@@ -206,9 +226,10 @@ impl Launcher {
             && self.slides_row > 0.0
     }
 
-    /// Whether the bar is out of the window until the focus goes up to it: on Showcase's Home and game pages.
+    /// Whether the bar is out of the window until the focus goes up to it: on a TV's Showcase Home and
+    /// game pages. A pointer has no way to bring it.
     pub(in crate::ui) fn bar_waits(&self) -> bool {
-        self.showcase_shows() || self.game_slides()
+        self.tv && (self.showcase_shows() || self.game_slides())
     }
 
     /// The focus on the bar brings it, and a menu opened there keeps it.
@@ -327,8 +348,7 @@ impl Launcher {
         let cover = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
         let cover = vec2(cover, cover_height(cover) + caption.height());
         let size = if wide {
-            let gaps = POSTER_GAP * (WIDE_CARDS - 1.0);
-            let width = ((ui.available_width() - gaps) / WIDE_CARDS).floor();
+            let width = wide_width(&ctx, ui.available_width());
             vec2(width, wide_height(width))
         } else {
             cover
@@ -427,6 +447,7 @@ impl Launcher {
             }
         });
         self.bar_mark(ui, 1.0 - to_row);
+        self.phone_row(ui, view, top);
         let buttons = lead.is_some() && {
             let problem = lead.as_ref().is_some_and(|lead| lead.problem);
             let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_SIZE / 2.0);
@@ -769,7 +790,10 @@ impl Launcher {
         let has_focus = ids
             .iter()
             .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
-        let live = has_focus || !down || wanted(&self.restore_key);
+        // A finger or a wheel leaves the screen without moving the focus: Play takes no press unseen.
+        let keys = self.tv || self.input_source != crate::input_source::InputSource::None;
+        let seen = keys || shown > 0.5;
+        let live = seen && (has_focus || !down) || wanted(&self.restore_key);
         if !live && shown <= 0.0 {
             return true;
         }
@@ -816,7 +840,7 @@ impl Launcher {
             let id = Id::unique("hero-star");
             let button = disc(ui, side(-1.0), id, face, star.is_some(), live);
             self.focus_item(&button, "hero-star", false);
-            if button.has_focus() {
+            if button.has_focus() || button.hovered() {
                 said = (side(-1.0).center().x, tr(does).to_owned());
             }
             if button.clicked()
@@ -831,7 +855,7 @@ impl Launcher {
             let face = Round::quiet(Icon::Sliders, tr("Options"));
             let button = disc(ui, side(1.0), Id::unique(OPTIONS), face, true, live);
             self.focus_item(&button, OPTIONS, !main.enabled && live);
-            if button.has_focus() {
+            if button.has_focus() || button.hovered() {
                 said = (side(1.0).center().x, tr("Options").to_owned());
             }
             let asked = menu_request_going(ui, &button, None, en("Options"));
@@ -858,7 +882,7 @@ impl Launcher {
                 let face = Round::quiet(Icon::Monitor, &pill.said);
                 let button = disc(ui, rect, Id::unique(MONITOR), face, true, live);
                 self.focus_item(&button, MONITOR, false);
-                if button.has_focus() {
+                if button.has_focus() || button.hovered() {
                     said = (rect.center().x, trf("Monitor: {}", &[&pill.words]));
                 }
                 if button.clicked() {
@@ -881,7 +905,7 @@ impl Launcher {
                 };
                 let button = disc(ui, side(next), Id::unique(QUIT), face, true, live);
                 self.focus_item(&button, QUIT, false);
-                if button.has_focus() {
+                if button.has_focus() || button.hovered() {
                     said = (side(next).center().x, tr("Quit game").to_owned());
                 }
                 if button.clicked() {
@@ -890,6 +914,10 @@ impl Launcher {
                     self.focus_dialog = true;
                 }
                 next += 1.0;
+                // A phone has no room for a third one at that side.
+                if frame::Form::of(ui.ctx()) == frame::Form::Phone && !has_monitor {
+                    next = -2.0;
+                }
             }
 
             if problem {
@@ -897,7 +925,7 @@ impl Launcher {
                 let id = Id::unique("hero-retry");
                 let button = disc(ui, side(next), id, face, true, live);
                 self.focus_item(&button, "hero-retry", false);
-                if button.has_focus() {
+                if button.has_focus() || button.hovered() {
                     said = (side(next).center().x, tr("Try again").to_owned());
                 }
                 if button.clicked() {
@@ -1122,7 +1150,12 @@ impl<'a> Name<'a> {
         status: Option<&'a Line>,
         lines: &'a [Line],
     ) -> Self {
-        let width = ui.available_rect_before_wrap().width() * 0.6;
+        let share = if frame::Form::of(ui.ctx()) == frame::Form::Phone {
+            1.0
+        } else {
+            0.6
+        };
+        let width = ui.available_rect_before_wrap().width() * share;
         let title = stage::title(ui, title, width);
         let line = |line| (line, stage::line_galley(ui, line, width));
         let status = status.map(line);
