@@ -16,6 +16,14 @@ pub(in crate::ui) struct Follow {
 }
 
 impl Follow {
+    /// `game`, until another takes its place.
+    pub(super) fn on(game: Hero) -> Self {
+        Self {
+            next: None,
+            shown: Some(game),
+        }
+    }
+
     /// Turns to what has the focus at once, for a focus that leaves it.
     pub fn turn(&mut self) {
         if let Some((game, _)) = self.next.take() {

@@ -302,7 +302,10 @@ impl Launcher {
     pub(super) fn paint_ground(&self, page: &Ui) {
         let ctx = page.ctx();
         // Nothing passes beneath a bar that goes with the page or is not there.
-        if frame::bar_slides(ctx) || self.bar_waits() {
+        if frame::bar_slides(ctx)
+            || self.bar_waits()
+            || self.on_top.is_some() && self.pins_game(ctx)
+        {
             return;
         }
         let end = ground_end(ctx);

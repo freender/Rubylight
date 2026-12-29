@@ -41,6 +41,17 @@ fn showcase(size: Vec2, phone: bool) -> Frames {
             ..Default::default()
         };
         safe_area::set_mobile_context(&f.ctx, mobile);
+        let touch = |phase| egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(0),
+            phase,
+            pos: Pos2::ZERO,
+            force: None,
+        };
+        f.frame(vec![
+            touch(egui::TouchPhase::Start),
+            touch(egui::TouchPhase::End),
+        ]);
     }
     rest(&mut f);
     f
@@ -100,7 +111,7 @@ fn its_first_screen_fits_every_window() {
     }
 }
 
-/// A wheel or a finger goes on to the games, and Play takes no press once it is out of sight.
+/// A wheel or a finger goes on to the games, and Play stays there.
 #[test]
 fn it_scrolls_without_the_focus() {
     for (name, size, phone) in WINDOWS {
@@ -117,7 +128,8 @@ fn it_scrolls_without_the_focus() {
                 .map(|r| r.sense)
         );
         let play = f.ctx.read_response(Id::unique("hero-play"));
-        assert!(play.is_none_or(|play| !play.sense.senses_click()), "{name}");
+        let presses = play.is_some_and(|play| play.sense.senses_click());
+        assert!(presses, "{name}: it stays on top");
         wheel(&mut f, size.y);
         shoot(&mut f, &format!("showcase-{name}-all"));
         assert!(shows(&f, "All games"), "{name}");
@@ -153,29 +165,37 @@ fn a_games_page_leads_back() {
     }
 }
 
-/// The keys of a Mac go the same way as a TV's remote, with the bar there all the time.
+/// With keys the game in focus is on top, a press goes on to its Play, and Down goes back to the card.
 #[test]
-fn keys_go_through_its_screens_and_back() {
+fn a_key_goes_from_a_game_to_its_play_and_back() {
     let mut f = showcase(vec2(1280.0, 800.0), false);
     f.l.input_source = crate::input_source::InputSource::Keyboard;
-    let mut go = |key: Key| {
+    let go = |f: &mut Frames, key: Key| {
         f.press(key);
-        rest(&mut f);
-        assert_eq!(f.l.bar_shown(&f.ctx), 1.0);
-        (
-            f.l.focused_key.clone().unwrap_or_default(),
-            f.l.page_scrolled,
-        )
+        rest(f);
+        f.l.focused_key.clone().unwrap_or_default()
     };
-    let (mine, row) = go(Key::ArrowDown);
-    assert!(mine.starts_with("mine:") && row > 0.0, "{mine}, {row}");
-    go(Key::ArrowRight);
-    let (all, at) = go(Key::ArrowDown);
-    assert!(all.starts_with("all:game:") && at > row, "{all}, {at}");
-    assert_eq!(go(Key::Escape).1, row);
-    assert_eq!(go(Key::ArrowUp), ("hero-play".to_owned(), 0.0));
-    assert_eq!(go(Key::ArrowUp).0, "top-Games");
-    assert_eq!(go(Key::ArrowDown).0, "hero-play");
+    let first = go(&mut f, Key::ArrowDown);
+    assert!(first.starts_with("mine:"), "{first}");
+    assert_eq!(f.l.page_scrolled, 0.0, "the row was there already");
+    let second = go(&mut f, Key::ArrowRight);
+    let on_top = f.l.hero.clone();
+    assert_eq!(go(&mut f, Key::Enter), "hero-play");
+    assert_eq!((f.l.screen, &f.l.hero), (Screen::Home, &on_top));
+    assert_eq!(go(&mut f, Key::ArrowDown), second);
+    let all = go(&mut f, Key::ArrowDown);
+    assert!(all.starts_with("all:game:"), "{all}");
+    let slim = rect(&f, "hero-play");
+    let focus = f.ctx.memory(|m| m.focused()).expect("a focus");
+    let at = f.ctx.read_response(focus).expect("a card").rect;
+    assert!(slim.bottom() < at.top(), "{slim:?} over {at:?}");
+    let deep = go(&mut f, Key::ArrowDown);
+    assert_eq!(go(&mut f, Key::Enter), "hero-play");
+    assert_eq!(go(&mut f, Key::ArrowDown), deep);
+    assert_eq!(go(&mut f, Key::ArrowUp), all);
+    assert!(go(&mut f, Key::Escape).starts_with("mine:"));
+    assert_eq!(go(&mut f, Key::Escape), "hero-play");
+    assert_eq!(f.l.page_scrolled, 0.0);
 }
 
 /// A start has a Cancel to press, and names no key of a remote.
@@ -208,4 +228,93 @@ fn a_start_is_cancelled_with_a_press() {
             "{name}"
         );
     }
+}
+
+/// The names of games drawn whole under `y` and over what is fixed at the foot, from the top down.
+fn names_under(f: &Frames, y: f32) -> Vec<Rect> {
+    let games = &f.hosts.list[0].library().expect("a library").games;
+    let room = y..=frame::page_rect(&f.ctx).bottom();
+    let named = f.placed.iter().filter(|(text, at, _)| {
+        games.iter().any(|game| game.title == *text)
+            && room.contains(&at.top())
+            && room.contains(&at.bottom())
+    });
+    named.map(|(_, at, _)| *at).collect()
+}
+
+/// The whole row stands in the window with Play over it. A touch on a game puts it on top, there and
+/// in all games, where the top is a slim bar that still has Play and Options.
+#[test]
+fn a_pressed_game_goes_on_top() {
+    for (name, size, phone) in &WINDOWS {
+        for wide in [true, false] {
+            let name = format!("{name}-{}", if wide { "wide" } else { "covers" });
+            let mut f = showcase(*size, *phone);
+            f.l.settings.home_wide_cards = wide;
+            rest(&mut f);
+            shoot(&mut f, &format!("pinned-{name}"));
+            let page = frame::page_rect(&f.ctx);
+            let was = f.l.hero.clone();
+            let play = rect(&f, "hero-play");
+            assert!(page.contains_rect(play), "{name}: {play:?}");
+            // A cover's name is under it, a wide card's on it.
+            let names = names_under(&f, play.bottom() + 40.0);
+            assert!(names.len() >= 2, "{name}: {names:?}");
+
+            f.click_at(
+                names[1].left_center() + vec2(6.0, -30.0),
+                egui::PointerButton::Primary,
+            );
+            rest(&mut f);
+            shoot(&mut f, &format!("pinned-{name}-touched"));
+            assert_eq!(f.l.screen, Screen::Home, "{name}");
+            let on_top = f.l.hero.clone();
+            assert!(on_top != was, "{name}");
+            assert_eq!(f.l.page_scrolled, 0.0, "{name}");
+
+            let row = f.l.slides_row;
+            wheel(&mut f, row / 2.0);
+            shoot(&mut f, &format!("pinned-{name}-half"));
+            wheel(&mut f, row / 2.0 + size.y / 3.0);
+            let slim = rect(&f, "hero-play");
+            assert!(slim.width() < 60.0 && page.contains_rect(slim), "{name}");
+            let names = names_under(&f, slim.bottom() + 50.0);
+            f.click_at(
+                names.last().expect("a game").left_center() + vec2(6.0, -30.0),
+                egui::PointerButton::Primary,
+            );
+            rest(&mut f);
+            shoot(&mut f, &format!("pinned-{name}-slim"));
+            assert_eq!(f.l.screen, Screen::Home, "{name}");
+            assert!(f.l.hero != on_top, "{name}");
+
+            // The bar takes its touches, not the games under it.
+            let options = rect(&f, "hero-options").center();
+            f.click_at(options, egui::PointerButton::Primary);
+            rest(&mut f);
+            assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }), "{name}");
+        }
+    }
+}
+
+/// A finger on the art scrolls the page to the games.
+#[test]
+fn a_finger_scrolls_from_the_art() {
+    let mut f = showcase(vec2(402.0, 874.0), true);
+    let from = pos2(200.0, 250.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    f.frame(vec![egui::Event::PointerMoved(from), button(from, true)]);
+    for up in [20.0, 60.0, 120.0] {
+        f.frame(vec![egui::Event::PointerMoved(from - vec2(0.0, up))]);
+    }
+    assert!(f.l.page_scrolled > 60.0, "{}", f.l.page_scrolled);
+    f.frame(vec![
+        button(from - vec2(0.0, 120.0), false),
+        egui::Event::PointerGone,
+    ]);
 }

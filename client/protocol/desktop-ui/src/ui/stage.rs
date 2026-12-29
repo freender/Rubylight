@@ -32,6 +32,8 @@ const UPRIGHT_AIR: f32 = 12.0;
 /// How much of an upright window art takes that fills any other, and how far over its end words start.
 const WHOLE_UPRIGHT: f32 = 0.6;
 const WHOLE_WORDS: f32 = 90.0;
+/// How far over the end of art with Play on it the words start.
+const TOP_WORDS: f32 = 200.0;
 /// The highest any cover is drawn: what covers are kept for.
 pub(super) const COVER_MOST: f32 = crate::hosts::COVER_POINTS[1];
 /// A launch's cover: its share of the window's height, and on an upright screen the most it gets.
@@ -525,6 +527,22 @@ pub(super) fn backdrop_whole(ui: &Ui, id: Id, game: Id, picture: Picture, rect: 
     }
     fade.paint(ui, rect, Spread::Whole, rect);
     art::paint_scrim_whole(ui, rect, ground);
+}
+
+/// [`backdrop_whole`] for art that is only on top of an upright window, over `rect`.
+pub(super) fn backdrop_top(ui: &Ui, id: Id, game: Id, picture: Picture, rect: Rect) {
+    let fade = Fade::step(ui.ctx(), id, game, picture);
+    if matches!((&fade.now, &fade.was), (Picture::Plain, None)) {
+        return;
+    }
+    if !is_upright(ui.ctx()) {
+        fade.paint(ui, rect, Spread::Whole, rect);
+        return art::paint_scrim_whole(ui, rect, 0.0);
+    }
+    fade.paint(ui, rect, Spread::Upright, rect);
+    let safe = safe_area::safe_area(ui.ctx()).top;
+    let words = rect.bottom() - TOP_WORDS;
+    art::paint_scrim_upright(ui, rect, safe, Above::Buttons, words);
 }
 
 /// Where a cover stands on the art `rect`. A wide page has it from under the bar to the actions' foot. On an

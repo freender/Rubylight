@@ -8,6 +8,7 @@ use super::*;
 use egui::TextureHandle;
 
 mod hero;
+mod pinned;
 mod shelves;
 pub(super) mod slides;
 pub mod tip;
@@ -192,6 +193,7 @@ impl Launcher {
                 return;
             }
             self.slides_row = 0.0;
+            self.on_top = None;
             let before = self.focused_key.clone();
             let top = ui.cursor().min;
             self.home_top(ui, view, sources, &data, &mut first, commands);
@@ -669,7 +671,10 @@ impl Launcher {
             self.follow(ui.ctx(), item.host, item.app, item.title);
         }
         let dots = cover_dots(ui, response, image);
-        if response.clicked() {
+        if self.on_top.as_ref() == Some(&item.game) {
+            pinned::mark_on_top(ui, image);
+        }
+        if response.clicked() && !self.puts_on_top(ui.ctx(), item) {
             stage::selected(ui.ctx(), item.host, item.app, image);
             self.open(Screen::Game {
                 host: item.host,

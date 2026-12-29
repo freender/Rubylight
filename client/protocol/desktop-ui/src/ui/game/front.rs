@@ -142,7 +142,10 @@ impl Launcher {
         self.way_back(ui, view, top);
         let down = self.game_down;
         let problem = lead.problem;
-        self.slide_actions(ui, view, sources, hero, problem, at, shown, down, commands);
+        let seats = slides::Seats::round(at);
+        self.slide_actions(
+            ui, view, sources, hero, problem, &seats, shown, down, commands,
+        );
         if on_buttons(&self.focused_key) {
             self.game_down = false;
             if self.focused_key != before || settles {

@@ -21,7 +21,7 @@ const ROW_FOOT: f32 = 12.0;
 /// A wide card has no words under it to keep its focus ring off the hints.
 const WIDE_FOOT: f32 = 22.0;
 /// A row's focus keys start with this, all games' with [`GAME`].
-const MINE: &str = "mine:";
+pub(super) const MINE: &str = "mine:";
 const GAME: &str = "all:game:";
 pub(in crate::ui) const HERO: &str = "hero-";
 const PLAY: &str = "hero-play";
@@ -64,7 +64,7 @@ pub(in crate::ui) struct Lead {
 }
 
 /// The width of a wide card in a row with `room` from side to side.
-fn wide_width(ctx: &egui::Context, room: f32) -> f32 {
+pub(super) fn wide_width(ctx: &egui::Context, room: f32) -> f32 {
     let form = frame::Form::of(ctx);
     let cards = match form {
         frame::Form::Tv => WIDE_CARDS,
@@ -112,6 +112,58 @@ pub(in crate::ui) fn art(ui: &mut Ui, game: Id, picture: Picture, ground: f32, v
         ui.painter().rect_filled(window, 0.0, ink);
     });
     transition::stands(&ctx, from.to_here(ui));
+}
+
+/// [`art`] for a page with its game on top: over what `ui` shows, `whole` high where it is not `shut`.
+pub(super) fn art_on_top(ui: &mut Ui, game: Id, picture: Picture, whole: f32, shut: f32) {
+    let ctx = ui.ctx().clone();
+    let from = transition::Mark::here(ui);
+    transition::standing(ui, |ui| {
+        let place = ui.clip_rect();
+        let ink = frame::canvas(&ctx);
+        ui.painter().rect_filled(place, 0.0, ink);
+        let art = place.with_max_y(place.top() + whole);
+        stage::backdrop_top(ui, Id::unique("home-slides"), game, picture, art);
+        ui.painter()
+            .rect_filled(place, 0.0, ink.gamma_multiply(DIM * shut));
+    });
+    transition::stands(&ctx, from.to_here(ui));
+}
+
+/// Where a game's buttons stand, and how far those beside Play and the word under it are there.
+pub(in crate::ui) struct Seats {
+    pub play: Rect,
+    pub star: Rect,
+    pub options: Rect,
+    pub sides: f32,
+    pub word: f32,
+}
+
+impl Seats {
+    /// Side by side with Play's middle `at`.
+    pub(in crate::ui) fn round(at: Pos2) -> Self {
+        let off = PLAY_SIZE / 2.0 + SIDE_GAP + SIDE_SIZE / 2.0;
+        let side = |x| Rect::from_center_size(at + vec2(x, 0.0), Vec2::splat(SIDE_SIZE));
+        Self {
+            play: Rect::from_center_size(at, Vec2::splat(PLAY_SIZE)),
+            star: side(-off),
+            options: side(off),
+            sides: 1.0,
+            word: 1.0,
+        }
+    }
+
+    pub(super) fn play(self, size: f32) -> Self {
+        let play = Rect::from_center_size(self.play.center(), Vec2::splat(size));
+        Self { play, ..self }
+    }
+
+    /// The `n`th place from Play: at its start side below 0, else at its end side.
+    fn side(&self, n: f32) -> Rect {
+        let first = if n < 0.0 { self.star } else { self.options };
+        let more = n.signum() * (n.abs() - 1.0) * (SIDE_SIZE + SIDE_GAP / 2.0);
+        first.translate(vec2(more, 0.0))
+    }
 }
 
 /// Where the name ends and the middle of Play is, from the window's top. A start leaves both where they were.
@@ -323,6 +375,10 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) {
         let ctx = ui.ctx().clone();
+        if self.pins_game(&ctx) {
+            return self.pinned_home(ui, view, sources, data, commands);
+        }
+        self.on_top = None;
         let window = ctx.content_rect();
         let top = ui.cursor().top();
 
@@ -447,13 +503,15 @@ impl Launcher {
             }
         });
         self.bar_mark(ui, 1.0 - to_row);
-        self.phone_row(ui, view, top);
         let buttons = lead.is_some() && {
             let problem = lead.as_ref().is_some_and(|lead| lead.problem);
             let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_SIZE / 2.0);
             let down = self.slides_down();
             let shown = 1.0 - to_row;
-            self.slide_actions(ui, view, sources, hero, problem, at, shown, down, commands)
+            let seats = Seats::round(at);
+            self.slide_actions(
+                ui, view, sources, hero, problem, &seats, shown, down, commands,
+            )
         };
         if on(&self.focused_key, HERO) && self.focused_key != before {
             slide(ui, top);
@@ -556,7 +614,7 @@ impl Launcher {
         }
     }
 
-    fn all_games_slide(
+    pub(super) fn all_games_slide(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
@@ -566,7 +624,9 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) {
         let ctx = ui.ctx().clone();
-        ui.add_space(frame::room_top(&ctx));
+        if !self.pins_game(&ctx) {
+            ui.add_space(frame::room_top(&ctx));
+        }
         heading(ui, tr("All games"), Some(entries.len()));
 
         let grid = CoverGrid::on(ui, self.grid_cover(&ctx));
@@ -619,7 +679,7 @@ impl Launcher {
 
 impl Launcher {
     /// A game of the row as a wide card: its wide art, else its cover, else its title's tile.
-    fn game_card(
+    pub(super) fn game_card(
         &mut self,
         ui: &mut Ui,
         view: &View<'_>,
@@ -670,7 +730,7 @@ impl Launcher {
 
     /// A game that got or lost its star has moved in the row or left it: the focus stays on it, or goes to the
     /// one after it, else the one before.
-    fn keep_row_focus(&mut self, ui: &Ui, mine: &[CoverItem<'_>]) {
+    pub(super) fn keep_row_focus(&mut self, ui: &Ui, mine: &[CoverItem<'_>]) {
         let order: Vec<String> = mine.iter().map(|item| item.key.clone()).collect();
         let stays = |key: &String| {
             if !key.starts_with(MINE) || order.contains(key) {
@@ -751,7 +811,7 @@ impl Launcher {
                 .is_some_and(|key| key.starts_with(GAME) || key.starts_with(MINE))
     }
 
-    /// Favourite, Play or Resume and Options, round and side by side with Play's middle `at`, and the word of
+    /// Favourite, Play or Resume and Options, round and in their `seats`, and the word of
     /// the one in focus under it. A game's page also has the monitor it starts on there, where that is a choice,
     /// and Quit game while it runs. They are there as far as `shown` says, and take the focus only while what is
     /// `down` the page has not got it. False where the game is gone.
@@ -763,7 +823,7 @@ impl Launcher {
         sources: &[Source<'_>],
         hero: &Hero,
         problem: bool,
-        at: Pos2,
+        seats: &Seats,
         shown: f32,
         down: bool,
         commands: &mut Vec<Command>,
@@ -800,18 +860,11 @@ impl Launcher {
         let (mut has_monitor, mut has_quit) = (false, false);
         ui.scope(|ui| {
             ui.multiply_opacity(shown);
-            let side = |n: f32| {
-                let off = PLAY_SIZE / 2.0 + SIDE_GAP + SIDE_SIZE / 2.0;
-                let more = n.signum() * (n.abs() - 1.0) * (SIDE_SIZE + SIDE_GAP / 2.0);
-                Rect::from_center_size(
-                    at + vec2(n.signum() * off + more, 0.0),
-                    Vec2::splat(SIDE_SIZE),
-                )
-            };
+            let side = |n: f32| seats.side(n);
             let menu = || hero.menu();
-            let mut said = (at.x, main.label.to_owned());
+            let mut said = (seats.play.center().x, main.label.to_owned());
 
-            let rect = Rect::from_center_size(at, Vec2::splat(PLAY_SIZE));
+            let rect = seats.play;
             let face = Round {
                 icon: main.icon,
                 said: main.label,
@@ -829,6 +882,9 @@ impl Launcher {
                 self.open_menu(menu(), anchor, PLAY.into());
             }
 
+            // They are not there to press while they change places.
+            ui.multiply_opacity(seats.sides);
+            let live = live && seats.sides > 0.3;
             let star = console::favourite_of(source, game);
             let starred = self.is_starred(source, game);
             let does = if starred {
@@ -920,7 +976,7 @@ impl Launcher {
                 }
             }
 
-            if problem {
+            if problem && seats.word > 0.0 {
                 let face = Round::quiet(Icon::Refresh, tr("Try again"));
                 let id = Id::unique("hero-retry");
                 let button = disc(ui, side(next), id, face, true, live);
@@ -934,7 +990,10 @@ impl Launcher {
             }
 
             let (x, words) = said;
-            let word = pos2(x, at.y + PLAY_SIZE / 2.0 + WORD_GAP);
+            if seats.word <= 0.0 {
+                return;
+            }
+            let word = pos2(x, seats.play.bottom() + WORD_GAP);
             let font = semibold(text::BODY);
             ui.painter()
                 .text(word, egui::Align2::CENTER_TOP, words, font, *ON_SURFACE);
@@ -1028,7 +1087,7 @@ pub(in crate::ui) fn paint_disc(ui: &Ui, rect: Rect, face: &Round<'_>, enabled: 
 }
 
 /// The name of a screen's games, in the room of a shelf's heading.
-fn heading(ui: &mut Ui, words: &str, count: Option<usize>) {
+pub(super) fn heading(ui: &mut Ui, words: &str, count: Option<usize>) {
     let room = vec2(ui.available_width(), shelves::HEAD_H);
     let (head, _) = ui.allocate_exact_size(room, Sense::hover());
     let size = if count.is_some() {
@@ -1055,9 +1114,9 @@ fn heading(ui: &mut Ui, words: &str, count: Option<usize>) {
 }
 
 /// The favourites, each with the game it is in the library.
-type Stars<'a> = Vec<(String, &'a crate::config::Favourite)>;
+pub(super) type Stars<'a> = Vec<(String, &'a crate::config::Favourite)>;
 
-fn starred_games(data: &HomeData) -> Stars<'_> {
+pub(super) fn starred_games(data: &HomeData) -> Stars<'_> {
     let game = |s: &console::Starred| game_key(data, s.host, s.app_id);
     let starred = data.slices.starred.iter();
     starred.map(|s| (game(s), &s.favourite)).collect()
@@ -1071,14 +1130,14 @@ fn star_of<'a>(stars: &Stars<'a>, game: &str) -> Option<&'a crate::config::Favou
 }
 
 /// What a game is known by here, the same for every copy of it.
-fn game_key(data: &HomeData, host: u64, app: u32) -> String {
+pub(super) fn game_key(data: &HomeData, host: u64, app: u32) -> String {
     let entry = data.library.shown_entry_for(host, app);
     entry.map_or_else(|| format!("{host}:{app}"), |e| e.key.clone())
 }
 
 /// The player's own games: what runs or was played last, then favourites, then what else was played.
 /// Each game once.
-fn my_games<'a>(data: &'a HomeData, stars: &Stars<'a>) -> Vec<CoverItem<'a>> {
+pub(super) fn my_games<'a>(data: &'a HomeData, stars: &Stars<'a>) -> Vec<CoverItem<'a>> {
     let HomeData {
         library, slices, ..
     } = data;
