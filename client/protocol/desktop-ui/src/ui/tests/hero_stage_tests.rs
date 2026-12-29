@@ -1322,61 +1322,106 @@ fn a_note_in_two_rows_leaves_no_word_alone() {
     out.textures_delta.clear();
 }
 
-/// Down slides from the row of games to all of them and Up slides back to the game it was left from.
-#[test]
-fn a_tvs_home_slides_between_its_row_and_all_games() {
+/// A TV's Home that slides, on an Apple TV with its own way of moving the focus.
+fn sliding_home() -> Frames {
     let mut f = on_an_apple_tv();
+    f.l.apple_tv = true;
     f.l.slides = true;
-    rest(&mut f);
-    let key = |f: &Frames| f.l.focused_key.clone().unwrap_or_default();
-    assert!(key(&f).starts_with("mine:"), "{}", key(&f));
-    shoot_page(&mut f, "slides-1");
-    f.press(Key::ArrowRight);
-    f.press(Key::ArrowRight);
-    (0..4).for_each(|_| rest(&mut f));
-    let left = key(&f);
+    settled(&mut f);
+    f
+}
+
+fn settled(f: &mut Frames) {
+    (0..4).for_each(|_| rest(f));
+}
+
+fn go(f: &mut Frames, key: Key) -> String {
+    f.press(key);
+    settled(f);
+    f.l.focused_key.clone().unwrap_or_default()
+}
+
+/// Down goes from Play to the row of games and on to all of them; Up and Back go the same way back, to the
+/// game each was left from.
+#[test]
+fn a_tvs_home_slides_from_play_to_the_row_to_all_games() {
+    let mut f = sliding_home();
+    let play = "hero-play";
+    assert_eq!(f.l.focused_key.as_deref(), Some(play));
     assert_eq!(f.l.page_scrolled, 0.0);
+    let last_played = f.l.hero.clone().expect("a game");
+    shoot_page(&mut f, "slides-home");
+    // The bar is over Play, the buttons beside it.
+    assert!(go(&mut f, Key::ArrowUp).starts_with("top-"));
+    assert_eq!(go(&mut f, Key::ArrowDown), play);
+    assert_eq!(go(&mut f, Key::ArrowLeft), "hero-star");
+    shoot_page(&mut f, "slides-star");
+    assert_eq!(go(&mut f, Key::ArrowRight), play);
+    assert_eq!(go(&mut f, Key::ArrowRight), "hero-options");
+
+    let first = go(&mut f, Key::ArrowDown);
+    assert!(first.starts_with("mine:"), "{first}");
+    let row = f.l.page_scrolled;
+    assert!(row > 100.0 && row < f.size.y / 2.0, "{row}");
+    assert_eq!(
+        f.l.hero.as_ref(),
+        Some(&last_played),
+        "the row starts with it"
+    );
+    shoot_page(&mut f, "slides-row");
+    go(&mut f, Key::ArrowRight);
+    let left = go(&mut f, Key::ArrowRight);
+    assert!(left.starts_with("mine:") && left != first, "{left}");
+    assert_eq!(f.l.page_scrolled, row);
+    assert_ne!(f.l.hero.as_ref(), Some(&last_played), "the art follows");
     let in_row = rect_of(&f, focused(&f).expect("a focus")).width();
-    shoot_page(&mut f, "slides-2");
-    f.frame(tap_key(Key::ArrowDown).to_vec());
-    for n in 0..40 {
-        f.frame(Vec::new());
-        if f.l.page_scrolled > f.size.y * 0.4 {
-            shoot_page(&mut f, &format!("slides-3-{n}"));
-            break;
-        }
-    }
-    (0..4).for_each(|_| rest(&mut f));
-    assert!(key(&f).starts_with("all:game:"), "{}", key(&f));
-    let width = |f: &Frames| rect_of(f, focused(f).expect("a focus")).width();
-    assert!((width(&f) - in_row).abs() < 1.0, "{in_row} in the row");
+    shoot_page(&mut f, "slides-row-3");
+
+    let all = go(&mut f, Key::ArrowDown);
+    assert!(all.starts_with("all:game:"), "{all}");
+    let width = rect_of(&f, focused(&f).expect("a focus")).width();
+    assert!((width - in_row).abs() < 1.0, "{width}, {in_row} in the row");
+    let second = f.l.page_scrolled;
     assert!(
-        (f.l.page_scrolled - f.size.y).abs() < 1.0,
-        "{}",
-        f.l.page_scrolled
+        (second - row - f.size.y).abs() < 1.0,
+        "{second} after {row}"
     );
-    shoot_page(&mut f, "slides-4");
-    f.press(Key::ArrowDown);
-    (0..4).for_each(|_| rest(&mut f));
-    assert!(f.l.page_scrolled > f.size.y, "{}", f.l.page_scrolled);
-    shoot_page(&mut f, "slides-5");
-    f.press(Key::ArrowUp);
-    (0..4).for_each(|_| rest(&mut f));
-    assert!(
-        (f.l.page_scrolled - f.size.y).abs() < 1.0,
-        "{}",
-        f.l.page_scrolled
-    );
-    f.press(Key::ArrowUp);
-    (0..4).for_each(|_| rest(&mut f));
-    assert_eq!(key(&f), left);
+    shoot_page(&mut f, "slides-all");
+    go(&mut f, Key::ArrowDown);
+    assert!(f.l.page_scrolled > second);
+    go(&mut f, Key::ArrowUp);
+    assert!((f.l.page_scrolled - second).abs() < 1.0);
+
+    assert_eq!(go(&mut f, Key::ArrowUp), left);
+    assert_eq!(f.l.page_scrolled, row);
+    assert_eq!(go(&mut f, Key::ArrowUp), play);
     assert_eq!(f.l.page_scrolled, 0.0);
-    f.press(Key::ArrowUp);
-    (0..4).for_each(|_| rest(&mut f));
-    assert!(key(&f).starts_with("top-"), "{}", key(&f));
-    f.press(Key::ArrowDown);
-    (0..4).for_each(|_| rest(&mut f));
-    assert!(key(&f).starts_with("mine:"), "{}", key(&f));
+    assert_eq!(f.l.hero.as_ref(), Some(&last_played));
+
+    // Back from all games takes the same two steps, and only then leaves.
+    go(&mut f, Key::ArrowDown);
+    go(&mut f, Key::ArrowDown);
+    assert!(!f.l.on_first_page());
+    assert!(go(&mut f, Key::Escape).starts_with("mine:"));
+    assert!(!f.l.on_first_page());
+    assert_eq!(go(&mut f, Key::Escape), play);
+    assert_eq!(f.l.page_scrolled, 0.0);
+    assert!(f.l.on_first_page());
+}
+
+/// The round Play does what Home's Play does, and the star beside it keeps the game.
+#[test]
+fn a_sliding_homes_buttons_play_and_star_the_game() {
+    let mut f = sliding_home();
+    go(&mut f, Key::ArrowLeft);
+    let starred = f.press(Key::Enter);
+    let star =
+        |c: &Command| matches!(c, Command::ToggleFavourite(star) if star.app_id == HERO_APP as u32);
+    assert!(starred.iter().any(star));
+    settled(&mut f);
+    go(&mut f, Key::ArrowRight);
+    let played = f.press(Key::Enter);
+    assert!(played.iter().any(|c| matches!(c, Command::Launch { .. })));
 }
 
 /// The name of whichever game has the focus stands in the middle of its art, also without wide art.
@@ -1394,6 +1439,7 @@ fn a_tvs_first_screen_names_its_game_in_the_middle() {
         }
     }
     rest(&mut f);
+    f.press(Key::ArrowDown);
     for n in 0..7 {
         (0..4).for_each(|_| rest(&mut f));
         let name =
@@ -1436,12 +1482,14 @@ fn a_tvs_row_of_games_stays_put_on_the_first_press() {
     (0..4).for_each(|_| rest(&mut f));
     let key = |f: &Frames| f.l.focused_key.clone().unwrap_or_default();
     let first = key(&f);
-    assert!(first.starts_with("mine:"), "{first}");
+    assert_eq!(first, "hero-play");
     let before = rect_of(&f, focused(&f).expect("a focus"));
     f.l.input_source = InputSource::Remote;
-    f.press(Key::ArrowRight);
+    f.press(Key::ArrowDown);
     (0..4).for_each(|_| rest(&mut f));
-    assert!(key(&f).starts_with("mine:") && key(&f) != first);
+    f.press(Key::ArrowUp);
+    (0..4).for_each(|_| rest(&mut f));
+    assert_eq!(key(&f), first);
     let after = rect_of(&f, focused(&f).expect("a focus"));
     assert_eq!(before.y_range(), after.y_range());
 }

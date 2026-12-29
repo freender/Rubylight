@@ -280,15 +280,16 @@ pub(super) fn paint_scrim(ui: &Ui, rect: Rect, safe_top: f32, above: Above, word
 
 /// The scrim over art that fills the screen: under the bar, at the foot, and evenly under the words in its
 /// middle, which any art has to leave readable.
-pub(super) fn paint_scrim_whole(ui: &Ui, rect: Rect) {
+pub(super) fn paint_scrim_whole(ui: &Ui, rect: Rect, ground: f32) {
     let canvas = frame::canvas(ui.ctx());
     let painter = ui.painter();
     let h = rect.height();
-    let ground = match look() {
-        Look::HighContrast => 0.8,
-        Look::Day => 0.62,
-        Look::Night | Look::Oled => 0.5,
+    let (least, most) = match look() {
+        Look::HighContrast => (0.8, 0.8),
+        Look::Day => (0.45, 0.62),
+        Look::Night | Look::Oled => (0.25, 0.5),
     };
+    let ground = egui::lerp(least..=most, ground);
     painter.rect_filled(rect, 0.0, canvas.gamma_multiply(ground));
     for stops in [
         [(0.0, 0.82), (0.13, 0.41), (0.26, 0.0)],

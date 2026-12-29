@@ -35,6 +35,10 @@ impl Launcher {
         if self.panel_is_up(view) {
             return;
         }
+        // The first screen of a sliding Home has the word under its buttons, and its games go on down here.
+        if self.screen == Screen::Home && self.slides_row > 0.0 && !self.slides_down() {
+            return;
+        }
         let Some(go) = hint_said(ctx) else { return };
         let swap = self.settings.swap_face_buttons;
         let screen = ctx.content_rect();

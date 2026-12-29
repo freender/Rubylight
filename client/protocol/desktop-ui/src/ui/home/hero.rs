@@ -285,6 +285,7 @@ impl Launcher {
             status,
             lines,
             picture,
+            problem: problem.is_some(),
         })
     }
 
@@ -597,7 +598,7 @@ impl MainAction {
 }
 
 impl Hero {
-    fn menu(&self) -> Dialog {
+    pub(super) fn menu(&self) -> Dialog {
         Dialog::GameMenu {
             host: self.host,
             game: GameTarget::Library {

@@ -298,6 +298,9 @@ pub struct Launcher {
     /// The game of the first screen that was left for all games, and whether the focus is on their first line.
     slides_left: Option<String>,
     slides_first_line: bool,
+    /// How far down the row of games is on a Home that slides, 0 on any other page, and whether its Play is on.
+    slides_row: f32,
+    slides_play: bool,
     /// Current, eligible Work page only. The local preference lives on the PC record.
     work_host: Option<u64>,
     /// Only a check requested here should keep the Work action busy during a native read.
@@ -592,6 +595,8 @@ impl Launcher {
             slides: cfg!(target_os = "tvos"),
             slides_left: None,
             slides_first_line: false,
+            slides_row: 0.0,
+            slides_play: false,
             work_host: None,
             work_check: None,
             work_offer: None,

@@ -188,6 +188,7 @@ impl Launcher {
                 self.slides(ui, view, sources, &data, commands);
                 return;
             }
+            self.slides_row = 0.0;
             let before = self.focused_key.clone();
             let top = ui.cursor().min;
             self.home_top(ui, view, sources, &data, &mut first, commands);

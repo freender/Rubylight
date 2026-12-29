@@ -366,7 +366,10 @@ impl Launcher {
     /// How far the bar is up with the page. It keeps its place over the page's first row wherever that is, so
     /// Up never finds it before a row in between.
     fn bar_slid(&self, ctx: &egui::Context) -> f32 {
-        if frame::bar_slides(ctx) {
+        if self.screen == Screen::Home && self.slides_row > 0.0 {
+            // It stays over the row of games and goes with that.
+            (self.page_scrolled - self.slides_row).max(0.0)
+        } else if frame::bar_slides(ctx) {
             self.page_scrolled
         } else {
             0.0

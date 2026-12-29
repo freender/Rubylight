@@ -397,7 +397,12 @@ fn paint_button(ui: &Ui, slot: Rect, response: &Response, face: Face<'_>, enable
 }
 
 /// A spinner in the ink of what it stands on; still under reduced motion.
-fn ink_spinner(ctx: &egui::Context, center: Pos2, radius: f32, ink: Color32) -> egui::Shape {
+pub(crate) fn ink_spinner(
+    ctx: &egui::Context,
+    center: Pos2,
+    radius: f32,
+    ink: Color32,
+) -> egui::Shape {
     const POINTS: usize = 24;
     const TURN_SECONDS: f64 = 0.9;
     let motion = spring::motion(ctx);

@@ -499,13 +499,14 @@ pub(super) fn backdrop(
 
 /// [`backdrop`] for art that fills the window behind words in its middle. A game without wide art has its
 /// cover's colours or its tile's there, and no sharp cover.
-pub(super) fn backdrop_whole(ui: &Ui, id: Id, game: Id, picture: Picture, rect: Rect) {
+/// `ground` goes from 0, where little stands on the art, to 1, where a row of games does.
+pub(super) fn backdrop_whole(ui: &Ui, id: Id, game: Id, picture: Picture, rect: Rect, ground: f32) {
     let fade = Fade::step(ui.ctx(), id, game, picture);
     if matches!((&fade.now, &fade.was), (Picture::Plain, None)) {
         return;
     }
     fade.paint(ui, rect, Spread::Whole, rect);
-    art::paint_scrim_whole(ui, rect);
+    art::paint_scrim_whole(ui, rect, ground);
 }
 
 /// Where a cover stands on the art `rect`. A wide page has it from under the bar to the actions' foot. On an

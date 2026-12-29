@@ -1,5 +1,6 @@
-//! Prototype: a TV's Home as two screens that slide. The first is the art of the game in focus with its name
-//! over one row of games; Down slides up all games, and Up slides back.
+//! Prototype: a TV's Home as three screens that slide. The first is the art of the game to go on with, its
+//! name and Play; Down slides up a row of the player's games, whose art and name follow the focus; Down again
+//! slides up all games. Up and Back go the same way back.
 
 use super::*;
 use crate::ui::stage::{self, Line};
@@ -9,18 +10,31 @@ use egui::style::ScrollAnimation;
 const SLIDE_SECONDS: f32 = 0.45;
 /// How much of the canvas lies over the art behind all games.
 const DIM: f32 = 0.8;
-/// Between the name and the row, and between the row and the button hints.
-const NAME_GAP: f32 = 18.0;
+/// Where the row's heading stands on the first screen, as a share of its height: the row starts under it.
+const PEEK: f32 = 0.775;
+/// Between the name and the row's heading, and between the row and the button hints.
+const NAME_GAP: f32 = 4.0;
 const ROW_FOOT: f32 = 12.0;
 /// A row's focus keys start with this, all games' with [`GAME`].
 const MINE: &str = "mine:";
 const GAME: &str = "all:game:";
+const HERO: &str = "hero-";
+const PLAY: &str = "hero-play";
+const OPTIONS: &str = "hero-options";
+/// Play, the buttons beside it, the air between them, and from Play's foot to the word under it.
+const PLAY_SIZE: f32 = 88.0;
+const SIDE_SIZE: f32 = 48.0;
+const SIDE_GAP: f32 = 28.0;
+const PLAY_OVER: f32 = 16.0;
+const WORD_GAP: f32 = 10.0;
 
 /// What the first screen shows of its game.
 pub(super) struct Lead {
     pub status: Option<Line>,
     pub lines: Vec<Line>,
     pub picture: Picture,
+    /// Its PC could not be read: Try again helps.
+    pub problem: bool,
 }
 
 fn slide(ui: &Ui, to: f32) {
@@ -61,9 +75,6 @@ impl Launcher {
         let ctx = ui.ctx().clone();
         let window = ctx.content_rect();
         let top = ui.cursor().top();
-        let second = top + window.height();
-        // 0 on the first screen, 1 on all games.
-        let along = ((window.top() - top) / window.height()).clamp(0.0, 1.0);
 
         let hero = data.hero.as_ref().expect("home_slides saw one");
         let lead = self.lead(ui, view, sources, data, commands);
@@ -73,26 +84,27 @@ impl Launcher {
         let caption = Caption::for_row(mine.iter().map(|item| item.badge));
         let width = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
         let size = vec2(width, cover_height(width) + caption.height());
-        let row_top = top + frame::page_rect(&ctx).height() - ROW_FOOT - size.y;
+        // Where the heading of the row stands in the window: on its own screen, and on the first one.
+        let rests = frame::page_rect(&ctx).height() - ROW_FOOT - size.y - shelves::HEAD_H;
+        let peeks = (window.height() * PEEK).max(rests + 1.0);
+        self.slides_row = peeks - rests;
+        let row = top + self.slides_row;
+        let second = row + window.height();
+        let scrolled = window.top() - top;
+        // From the first screen to the row, and from the row to all games.
+        let to_row = (scrolled / self.slides_row).clamp(0.0, 1.0);
+        let past_row = (scrolled - self.slides_row).max(0.0);
+        let along = (past_row / window.height()).min(1.0);
 
         // The art stays where it is while the page slides over it.
         if let Some(lead) = &lead {
             let id = Id::unique("home-slides");
             let game = Id::unique(("stage", hero.host, hero.app));
-            stage::backdrop_whole(ui, id, game, lead.picture.clone(), window);
+            stage::backdrop_whole(ui, id, game, lead.picture.clone(), window, to_row);
         }
         let veil = frame::canvas(&ctx).gamma_multiply(DIM * along);
         ui.painter().rect_filled(window, 0.0, veil);
 
-        // The focus was on the other Home, which shows until the first game is known.
-        if self
-            .focused_key
-            .as_deref()
-            .is_some_and(|key| key.starts_with("hero-"))
-        {
-            self.focused_key = None;
-            self.focus_screen = true;
-        }
         let before = self.focused_key.clone();
         let on = |key: &Option<String>, part: &str| {
             key.as_deref().is_some_and(|key| key.starts_with(part))
@@ -108,12 +120,45 @@ impl Launcher {
                 .or_else(|| mine.first().map(|item| item.key.clone()));
         }
 
+        let first_game = mine.first().map(|item| item.key.clone());
+        let goes = |ui: &Ui, from: bool, key: Key| {
+            let taken = from && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+            if taken {
+                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            }
+            taken
+        };
+        if goes(ui, on(&before, HERO), Key::ArrowDown) {
+            self.restore_key = first_game;
+        } else if goes(ui, on(&before, MINE), Key::ArrowUp) {
+            self.slides_home();
+        }
+
+        // The name stays in the window until all games push it out.
+        let foot = window.top() + rests - NAME_GAP - past_row;
         ui.scope(|ui| {
             ui.multiply_opacity(1.0 - along);
             if let Some(lead) = &lead {
-                name_over(ui, &hero.title, lead, row_top - NAME_GAP);
+                name_over(ui, &hero.title, lead, foot);
             }
-            ui.add_space(row_top - top);
+        });
+        let buttons = lead.is_some() && {
+            let problem = lead.as_ref().is_some_and(|lead| lead.problem);
+            let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_SIZE / 2.0);
+            self.slide_actions(ui, view, sources, hero, problem, at, 1.0 - to_row, commands)
+        };
+        if on(&self.focused_key, HERO) {
+            // The first screen is about the game to go on with, whichever the row was left from.
+            self.follow = Follow::default();
+            if self.focused_key != before {
+                slide(ui, top);
+            }
+        }
+
+        ui.add_space(top + peeks - ui.cursor().top());
+        ui.scope(|ui| {
+            ui.multiply_opacity(1.0 - along);
+            heading(ui, tr("Your games"), None);
             let mut pinned = vec![0];
             for key in [&self.restore_key, &self.focused_key, &self.slides_left] {
                 let at = key
@@ -123,13 +168,14 @@ impl Launcher {
             }
             let id = Id::unique("home-slides-row");
             shelves::row_of_covers(ui, id, mine.len(), size, &pinned, |ui, n| {
-                self.game_cover(ui, view, &mine[n], caption, width, n == 0, commands);
+                let first = n == 0 && !buttons;
+                self.game_cover(ui, view, &mine[n], caption, width, first, commands);
             });
         });
         if on(&self.focused_key, MINE) {
             self.slides_left = self.focused_key.clone();
             if self.focused_key != before {
-                slide(ui, top);
+                slide(ui, row);
             }
         }
 
@@ -152,22 +198,7 @@ impl Launcher {
     ) {
         let ctx = ui.ctx().clone();
         ui.add_space(frame::room_top(&ctx));
-        let (head, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), shelves::HEAD_H), Sense::hover());
-        let name = ui.painter().text(
-            head.left_center(),
-            egui::Align2::LEFT_CENTER,
-            tr("All games"),
-            bold(t::TYPE_LARGE_TITLE_SIZE),
-            *ON_SURFACE,
-        );
-        ui.painter().text(
-            pos2(name.right() + 10.0, head.center().y + 2.0),
-            egui::Align2::LEFT_CENTER,
-            entries.len(),
-            regular(t::TYPE_SECTION_SIZE),
-            *ON_SURFACE_VARIANT,
-        );
+        heading(ui, tr("All games"), Some(entries.len()));
 
         let grid = CoverGrid::on(ui, self.grid_cover(&ctx));
         let count = entries.len();
@@ -205,12 +236,260 @@ impl Launcher {
                 self.centre_line(ui, was.as_deref(), None);
             }
         });
+        // A few games leave room for the page to slide up whole.
+        let end = second + frame::page_rect(&ctx).height();
+        ui.add_space((end - ui.cursor().top()).max(0.0));
         self.slides_first_line = left;
         frame::ends_in_names(&ctx, true);
     }
 }
 
-/// The row of the first screen: what runs or was played last, then favourites, then what else was played.
+impl Launcher {
+    /// To the first screen, with its game.
+    fn slides_home(&mut self) {
+        self.follow = Follow::default();
+        self.restore_key = Some(if self.slides_play { PLAY } else { OPTIONS }.into());
+    }
+
+    /// Back on a Home that slides: from all games to the row, from there to the first screen. False where
+    /// nothing is left to go back to.
+    pub(in crate::ui) fn slides_back(&mut self) -> bool {
+        let on = |part: &str| {
+            let key = self.focused_key.as_deref();
+            key.is_some_and(|key| key.starts_with(part))
+        };
+        if on(GAME) && self.slides_left.is_some() {
+            self.restore_key = self.slides_left.clone();
+        } else if on(GAME) || on(MINE) {
+            self.slides_home();
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Whether the focus is on a screen of a sliding Home that Back leaves for the one before it.
+    pub(in crate::ui) fn slides_down(&self) -> bool {
+        self.slides_row > 0.0
+            && self.screen == Screen::Home
+            && self
+                .focused_key
+                .as_deref()
+                .is_some_and(|key| key.starts_with(GAME) || key.starts_with(MINE))
+    }
+
+    /// Favourite, Play or Resume and Options, round and side by side with Play's middle `at`, and the word of
+    /// the one in focus under it. They are there as far as `shown` says, and take the focus only while the row
+    /// has not got it. False where the game is gone.
+    #[allow(clippy::too_many_arguments)]
+    fn slide_actions(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        sources: &[Source<'_>],
+        hero: &Hero,
+        problem: bool,
+        at: Pos2,
+        shown: f32,
+        commands: &mut Vec<Command>,
+    ) -> bool {
+        let Some(host) = view.hosts.get(hero.host) else {
+            return false;
+        };
+        let Some((source, game)) = sources.iter().find(|s| s.id == hero.host).and_then(|s| {
+            let game = s.library?.games.iter().find(|g| g.app_id == hero.app)?;
+            Some((s, game))
+        }) else {
+            return false;
+        };
+        let state = self.play_state(host, source, game);
+        // Play starts from the PC's app list: read it while the player is here, not on the press.
+        if state.detail.can_start && matches!(host.apps, Apps::NotLoaded) {
+            commands.push(Command::LoadApps(host.id));
+        }
+        let main = self.main_action(ui, host, game, &state, f32::INFINITY);
+        self.slides_play = main.enabled;
+        let wanted = |key: &Option<String>| key.as_deref().is_some_and(|k| k.starts_with(HERO));
+        // The focus is on Play a frame before its key says so.
+        let ids = [PLAY, "hero-star", OPTIONS, "hero-retry"];
+        let has_focus = ids
+            .iter()
+            .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
+        let live = has_focus || !self.slides_down() || wanted(&self.restore_key);
+        if !live && shown <= 0.0 {
+            return true;
+        }
+        ui.scope(|ui| {
+            ui.multiply_opacity(shown);
+            let side = |n: f32| {
+                let off = PLAY_SIZE / 2.0 + SIDE_GAP + SIDE_SIZE / 2.0;
+                let more = n.signum() * (n.abs() - 1.0) * (SIDE_SIZE + SIDE_GAP / 2.0);
+                Rect::from_center_size(
+                    at + vec2(n.signum() * off + more, 0.0),
+                    Vec2::splat(SIDE_SIZE),
+                )
+            };
+            let menu = || hero.menu();
+            let mut said = (at.x, main.label);
+
+            let rect = Rect::from_center_size(at, Vec2::splat(PLAY_SIZE));
+            let face = Round {
+                icon: main.icon,
+                said: main.label,
+                tone: Tone::Primary,
+                working: main.working,
+            };
+            let play = disc(ui, rect, Id::unique(PLAY), face, main.enabled, live);
+            self.focus_item(&play, PLAY, main.enabled && live);
+            if game_action_clicked(&play, host, game, main.label, main.working) {
+                self.press_main(ui.ctx(), host, game, &state, &main, commands);
+            }
+            if main.needs.is_none()
+                && let Some(anchor) = menu_request_going(ui, &play, None, main.said)
+            {
+                self.open_menu(menu(), anchor, PLAY.into());
+            }
+
+            let star = console::favourite_of(source, game);
+            let starred = console::is_starred(source, game, &self.favourites);
+            let does = if starred {
+                en("Remove from favourites")
+            } else {
+                en("Add to favourites")
+            };
+            let face = Round::quiet(if starred { Icon::StarOn } else { Icon::Star }, tr(does));
+            let id = Id::unique("hero-star");
+            let button = disc(ui, side(-1.0), id, face, star.is_some(), live);
+            self.focus_item(&button, "hero-star", false);
+            if button.has_focus() {
+                said = (side(-1.0).center().x, tr(does));
+            }
+            if button.clicked()
+                && let Some(star) = star
+            {
+                commands.push(Command::ToggleFavourite(star));
+            }
+            if let Some(anchor) = menu_request_going(ui, &button, None, does) {
+                self.open_menu(menu(), anchor, "hero-star".into());
+            }
+
+            let face = Round::quiet(Icon::Sliders, tr("Options"));
+            let button = disc(ui, side(1.0), Id::unique(OPTIONS), face, true, live);
+            self.focus_item(&button, OPTIONS, !main.enabled && live);
+            if button.has_focus() {
+                said = (side(1.0).center().x, tr("Options"));
+            }
+            let asked = menu_request_going(ui, &button, None, en("Options"));
+            let pressed = button.clicked().then_some(Anchor::Below(side(1.0)));
+            if let Some(anchor) = asked.or(pressed) {
+                self.open_menu(menu(), anchor, OPTIONS.into());
+            }
+
+            if problem {
+                let face = Round::quiet(Icon::Refresh, tr("Try again"));
+                let id = Id::unique("hero-retry");
+                let button = disc(ui, side(2.0), id, face, true, live);
+                self.focus_item(&button, "hero-retry", false);
+                if button.has_focus() {
+                    said = (side(2.0).center().x, tr("Try again"));
+                }
+                if button.clicked() {
+                    commands.push(Command::ReadAppsAgain(host.id));
+                }
+            }
+
+            let (x, words) = said;
+            let word = pos2(x, at.y + PLAY_SIZE / 2.0 + WORD_GAP);
+            let font = semibold(text::BODY);
+            ui.painter()
+                .text(word, egui::Align2::CENTER_TOP, words, font, *ON_SURFACE);
+        });
+        true
+    }
+}
+
+/// What a round button shows.
+struct Round<'a> {
+    icon: Icon,
+    said: &'a str,
+    tone: Tone,
+    working: bool,
+}
+
+impl<'a> Round<'a> {
+    fn quiet(icon: Icon, said: &'a str) -> Self {
+        Self {
+            icon,
+            said,
+            tone: Tone::Quiet,
+            working: false,
+        }
+    }
+}
+
+/// A round button that fills `rect`. One that is not `live` is only a picture: the focus passes it by.
+fn disc(ui: &Ui, rect: Rect, id: Id, face: Round<'_>, enabled: bool, live: bool) -> Response {
+    let sense = if enabled && live {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, face.said));
+    let ctx = ui.ctx();
+    let main = face.tone == Tone::Primary && enabled;
+    let r = rect.width() / 2.0;
+    let mut shapes = Vec::new();
+    let fill = if main {
+        *crate::theme::MOON
+    } else {
+        *SURFACE_HIGH
+    };
+    crate::ui::glass::solid(&mut shapes, ctx, rect, r, fill);
+    let ink = match (enabled, main) {
+        (false, _) => *OUTLINE,
+        (true, true) => Tone::Primary.ink(false),
+        (true, false) => *ON_SURFACE,
+    };
+    let glyph = Rect::from_center_size(rect.center(), Vec2::splat((rect.width() * 0.46).round()));
+    if face.working {
+        shapes.push(ink_spinner(ctx, glyph.center(), glyph.width() / 2.0, ink));
+    } else {
+        shapes.extend(icons::shapes(face.icon, glyph, ink));
+    }
+    ui.painter().extend(shapes);
+    focus_ring(ui, rect, &response, r as u8);
+    response
+}
+
+/// The name of a screen's games, in the room of a shelf's heading.
+fn heading(ui: &mut Ui, words: &str, count: Option<usize>) {
+    let room = vec2(ui.available_width(), shelves::HEAD_H);
+    let (head, _) = ui.allocate_exact_size(room, Sense::hover());
+    let size = if count.is_some() {
+        t::TYPE_LARGE_TITLE_SIZE
+    } else {
+        t::TYPE_SECTION_SIZE
+    };
+    let name = ui.painter().text(
+        head.left_center(),
+        egui::Align2::LEFT_CENTER,
+        words,
+        bold(size),
+        *ON_SURFACE,
+    );
+    if let Some(count) = count {
+        ui.painter().text(
+            pos2(name.right() + 10.0, head.center().y + 2.0),
+            egui::Align2::LEFT_CENTER,
+            count,
+            regular(t::TYPE_SECTION_SIZE),
+            *ON_SURFACE_VARIANT,
+        );
+    }
+}
+
+/// The player's own games: what runs or was played last, then favourites, then what else was played.
 /// Each game once.
 fn my_games(data: &HomeData) -> Vec<CoverItem<'_>> {
     let HomeData {
