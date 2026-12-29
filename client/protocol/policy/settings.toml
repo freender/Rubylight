@@ -5760,7 +5760,7 @@ android_key = "checkbox_input_only_any_host"
 [[desktop_setting]]
 key = "home_layout"
 rust_type = "HomeLayout"
-default_expr = "HomeLayout::Rows"
+default_expr = "HomeLayout::first(cfg!(target_os = \"tvos\"))"
 scope = "ui_state"
 override_allowed = false
 

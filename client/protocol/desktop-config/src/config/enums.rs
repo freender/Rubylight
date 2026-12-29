@@ -784,6 +784,11 @@ pub enum HomeLayout {
 impl HomeLayout {
     const ALL: [Self; 4] = [Self::Grid, Self::List, Self::Rows, Self::Showcase];
 
+    /// The layout until the player chooses one: [`Self::Showcase`] on an Apple TV.
+    pub const fn first(apple_tv: bool) -> Self {
+        if apple_tv { Self::Showcase } else { Self::Rows }
+    }
+
     /// The layouts to choose from, with [`Self::Showcase`] where the device has it.
     pub fn offered(showcase: bool) -> &'static [Self] {
         &Self::ALL[..if showcase { 4 } else { 3 }]

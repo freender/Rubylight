@@ -539,9 +539,15 @@ fn home_view_keeps_the_rows_per_store_until_chosen_and_reads_back() {
     let old: Settings = serde_json::from_str(r#"{"fps":60}"#).unwrap();
     assert_eq!(
         (old.home_layout, old.home_group, old.home_card_size),
-        (HomeLayout::Rows, HomeGroup::Store, CardSize::Medium)
+        (
+            HomeLayout::first(cfg!(target_os = "tvos")),
+            HomeGroup::Store,
+            CardSize::Medium
+        )
     );
-    assert_eq!(Settings::default().home_layout, HomeLayout::Rows);
+    assert_eq!(Settings::default().home_layout, old.home_layout);
+    assert_eq!(HomeLayout::first(true), HomeLayout::Showcase);
+    assert_eq!(HomeLayout::first(false), HomeLayout::Rows);
     let set = Settings {
         home_layout: HomeLayout::Grid,
         home_group: HomeGroup::None,

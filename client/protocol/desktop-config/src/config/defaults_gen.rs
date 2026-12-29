@@ -514,7 +514,7 @@ pub(super) fn default_settings() -> Settings {
         simple_hdr: nightjar_policy::simple_profile::Hdr::Auto,
         quick_resume: false,
         input_only_any_host: false,
-        home_layout: HomeLayout::Rows,
+        home_layout: HomeLayout::first(cfg!(target_os = "tvos")),
         home_group: HomeGroup::Store,
         home_card_size: CardSize::Medium,
         home_wide_cards: true,
