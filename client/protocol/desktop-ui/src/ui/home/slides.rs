@@ -276,7 +276,7 @@ fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) {
     for (line, galley) in status {
         let h = galley.size().y;
         let x = left(stage::line_width(line, &galley));
-        stage::paint_line(ui, pos2(x, y), line, galley);
+        stage::paint_line(ui.painter(), pos2(x, y), line, galley);
         y += h + GAP;
     }
     let h = title.size().y;
@@ -288,7 +288,7 @@ fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) {
         y += GAP;
         let h = galley.size().y;
         let x = left(stage::line_width(line, &galley));
-        stage::paint_line(ui, pos2(x, y), line, galley);
+        stage::paint_line(ui.painter(), pos2(x, y), line, galley);
         y += h;
     }
 }
