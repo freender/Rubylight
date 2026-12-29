@@ -86,7 +86,9 @@ impl Launcher {
         let lead = self.lead(ui, view, sources, data, commands);
 
         let entries = data.library.shown();
-        let mine = my_games(data);
+        let stars = starred_games(data);
+        let mine = my_games(data, &stars);
+        self.keep_row_focus(ui, &mine);
         let caption = Caption::for_row(mine.iter().map(|item| item.badge));
         let wide = self.settings.home_wide_cards;
         let size = if wide {
@@ -193,7 +195,7 @@ impl Launcher {
         });
         if on(&self.focused_key, MINE) {
             self.slides_left = self.focused_key.clone();
-            if self.focused_key != before {
+            if self.focused_key != before || self.slides_settles {
                 slide(ui, row);
             }
         }
@@ -201,7 +203,7 @@ impl Launcher {
         // All games leave the art as it is.
         let follow = self.follow.clone();
         ui.add_space(second - ui.cursor().top());
-        self.all_games_slide(ui, view, entries, second, commands);
+        self.all_games_slide(ui, view, entries, &stars, second, commands);
         if on(&self.focused_key, GAME) {
             self.follow = follow;
         }
@@ -212,6 +214,7 @@ impl Launcher {
         ui: &mut Ui,
         view: &View<'_>,
         entries: &[console::Entry],
+        stars: &Stars<'_>,
         second: f32,
         commands: &mut Vec<Command>,
     ) {
@@ -240,7 +243,9 @@ impl Launcher {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = grid.gap;
                 for entry in &entries[grid.row(line, count)] {
-                    let item = CoverItem::of(entry, format!("{GAME}{}", entry.key));
+                    let mut item = CoverItem::of(entry, format!("{GAME}{}", entry.key));
+                    item.star = star_of(stars, &entry.key);
+                    item.starred = item.star.is_some();
                     here |= self.focused_key.as_ref() == Some(&item.key);
                     self.game_cover(ui, view, &item, caption(line), grid.width, false, commands);
                     here |= self.focused_key.as_ref() == Some(&item.key);
@@ -248,10 +253,11 @@ impl Launcher {
             });
             if line == 0 {
                 left = here;
-                if self.focused_key != was {
+                if self.focused_key != was || here && self.slides_settles {
                     slide(ui, second);
                 }
             } else {
+                let was = was.filter(|_| !(here && self.slides_settles));
                 self.centre_line(ui, was.as_deref(), None);
             }
         });
@@ -289,7 +295,16 @@ impl Launcher {
         };
         let (host, of) = cover.map_or((item.host, item.app), |c| (c.host, c.app));
         let id = Id::unique(("card-in", host, of, stand_in));
-        let response = wide_card(ui, &item.key, id, item.title, art, item.badge, width);
+        let response = wide_card(
+            ui,
+            &item.key,
+            id,
+            item.title,
+            art,
+            item.badge,
+            item.starred,
+            width,
+        );
         if ui.is_rect_visible(response.rect) {
             if let Some(version) = asked {
                 commands.push(Command::RequestCardArt {
@@ -303,6 +318,37 @@ impl Launcher {
             }
         }
         self.card_answers(ui, item, &response, response.rect, first, commands);
+    }
+
+    /// A game that got or lost its star has moved in the row or left it: the focus stays on it, or goes to the
+    /// one after it, else the one before.
+    fn keep_row_focus(&mut self, ui: &Ui, mine: &[CoverItem<'_>]) {
+        let order: Vec<String> = mine.iter().map(|item| item.key.clone()).collect();
+        let stays = |key: &String| {
+            if !key.starts_with(MINE) || order.contains(key) {
+                return key.clone();
+            }
+            let was = &self.slides_order;
+            let at = was.iter().position(|k| k == key).unwrap_or(0);
+            let (before, after) = was.split_at(at);
+            let mut near = after.iter().chain(before.iter().rev());
+            let near = near.find(|k| order.contains(k)).or(order.first());
+            near.unwrap_or(key).clone()
+        };
+        let mut restore = self.restore_key.as_ref().map(&stays);
+        if restore.is_none() && order != self.slides_order && ui.memory(|m| m.focused().is_some()) {
+            let on_row = self.focused_key.as_ref().filter(|k| k.starts_with(MINE));
+            restore = on_row.map(&stays);
+        }
+        let left = self.slides_left.as_ref().map(&stays);
+        // A card that gets the focus back scrolls the page to itself, also a frame later: the page slides to its
+        // place again in both.
+        let gives = restore.is_some();
+        self.slides_settles = gives || self.slides_gave;
+        self.slides_gave = gives;
+        self.restore_key = restore;
+        self.slides_left = left;
+        self.slides_order = order;
     }
 
     /// To the first screen, with its game.
@@ -549,9 +595,31 @@ fn heading(ui: &mut Ui, words: &str, count: Option<usize>) {
     }
 }
 
+/// The favourites, each with the game it is in the library.
+type Stars<'a> = Vec<(String, &'a crate::config::Favourite)>;
+
+fn starred_games(data: &HomeData) -> Stars<'_> {
+    let game = |s: &console::Starred| game_key(data, s.host, s.app_id);
+    let starred = data.slices.starred.iter();
+    starred.map(|s| (game(s), &s.favourite)).collect()
+}
+
+fn star_of<'a>(stars: &Stars<'a>, game: &str) -> Option<&'a crate::config::Favourite> {
+    stars
+        .iter()
+        .find(|(of, _)| of == game)
+        .map(|(_, star)| *star)
+}
+
+/// What a game is known by here, the same for every copy of it.
+fn game_key(data: &HomeData, host: u64, app: u32) -> String {
+    let entry = data.library.shown_entry_for(host, app);
+    entry.map_or_else(|| format!("{host}:{app}"), |e| e.key.clone())
+}
+
 /// The player's own games: what runs or was played last, then favourites, then what else was played.
 /// Each game once.
-fn my_games(data: &HomeData) -> Vec<CoverItem<'_>> {
+fn my_games<'a>(data: &'a HomeData, stars: &Stars<'a>) -> Vec<CoverItem<'a>> {
     let HomeData {
         library, slices, ..
     } = data;
@@ -560,25 +628,26 @@ fn my_games(data: &HomeData) -> Vec<CoverItem<'_>> {
             console::Playing::Running => Badge::Running,
             console::Playing::Suspended => Badge::Suspended,
         };
-        (p.host, p.app_id, &p.title, Some(badge), None)
+        (p.host, p.app_id, &p.title, Some(badge))
     });
     let recent = slices
         .recent
         .iter()
-        .map(|r| (r.host, r.app_id, &r.title, None, None));
+        .map(|r| (r.host, r.app_id, &r.title, None));
     let mut played: Vec<_> = playing.chain(recent).collect();
     let others = played.split_off(played.len().min(1));
     let starred = slices
         .starred
         .iter()
-        .map(|s| (s.host, s.app_id, &s.title, None, Some(&s.favourite)));
-    let mut items: Vec<CoverItem<'_>> = Vec::new();
-    for (host, app, title, badge, star) in played.into_iter().chain(starred).chain(others) {
+        .map(|s| (s.host, s.app_id, &s.title, None));
+    let mut items: Vec<CoverItem<'a>> = Vec::new();
+    for (host, app, title, badge) in played.into_iter().chain(starred).chain(others) {
         let entry = library.shown_entry_for(host, app);
-        let game = entry.map_or_else(|| format!("{host}:{app}"), |e| e.key.clone());
+        let game = game_key(data, host, app);
         if items.iter().any(|item| item.game == game) {
             continue;
         }
+        let star = star_of(stars, &game);
         items.push(CoverItem {
             host,
             app,
@@ -589,6 +658,7 @@ fn my_games(data: &HomeData) -> Vec<CoverItem<'_>> {
             key: format!("{MINE}{game}"),
             game,
             star,
+            starred: star.is_some(),
         });
     }
     // Nothing played and no favourites yet: the library's own start.

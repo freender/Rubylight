@@ -19,6 +19,9 @@ const CAPTION_LINE: f32 = t::TYPE_SUB_LINE;
 /// The dot of a running game, and the room between it and its word.
 const DOT: f32 = 7.0;
 const DOT_GAP: f32 = 6.0;
+/// The disc of a favourite's star, and how far it is from the picture's edges.
+const STAR_SIZE: f32 = 24.0;
+const STAR_INSET: f32 = 7.0;
 
 /// A cover's height at `width`: 2:3, the same whatever it shows, so nothing moves as art arrives.
 pub(super) fn cover_height(width: f32) -> f32 {
@@ -314,6 +317,14 @@ pub(super) fn running_dot(out: &mut Vec<Shape>, cover: Rect) {
     out.push(Shape::circle_filled(center, 4.5, green));
 }
 
+/// A favourite's star on a dark disc at the picture's bottom end.
+pub(super) fn star_mark(out: &mut Vec<Shape>, picture: Rect) {
+    let center = picture.right_bottom() - Vec2::splat(STAR_INSET + STAR_SIZE / 2.0);
+    out.push(Shape::circle_filled(center, STAR_SIZE / 2.0, SCRIM));
+    let glyph = Rect::from_center_size(center, Vec2::splat(14.0));
+    out.extend(icons::shapes(Icon::StarOn, glyph, Color32::WHITE));
+}
+
 /// A cover outside a grid: a line's thumbnail or a PC's running game. It takes no focus of its own.
 pub(super) fn paint_cover(
     ui: &Ui,
@@ -522,6 +533,7 @@ pub(super) fn wide_card(
     name: &str,
     art: Option<&Art>,
     badge: Badge,
+    starred: bool,
     width: f32,
 ) -> Response {
     /// From the card's edges to its words, and how far up the shade under them reaches.
@@ -548,6 +560,9 @@ pub(super) fn wide_card(
     let stops = [(1.0 - SHADE, Color32::TRANSPARENT), (1.0, foot)];
     let shade = glass::gradient(shown, 180.0, &stops);
     glass::shaded(&mut shapes, &ctx, shown, r, &[1.0 - SHADE], &shade);
+    if starred {
+        star_mark(&mut shapes, shown);
+    }
     pointed_at(&mut shapes, &ctx, shown, r, &feel);
     ui.painter().extend(shapes);
     if let Some(bounds) = focus_bounds(&ctx, shown, &response) {
@@ -555,7 +570,8 @@ pub(super) fn wide_card(
         glass::focus(&mut ring, &ctx, bounds, r, false);
         glass::defer_focused(ui, ring);
     }
-    let room = width - 2.0 * INSET;
+    let star = if starred { STAR_INSET + STAR_SIZE } else { 0.0 };
+    let room = width - 2.0 * INSET - star;
     let words = badge.words();
     let lines = 1.0 + f32::from(u8::from(words.is_some()));
     let at = rect.left_bottom() + vec2(INSET, 4.0 - INSET - lines * CAPTION_LINE);
@@ -670,6 +686,12 @@ pub(super) fn caption_offset(
     Some((((phase - PAUSE).max(0.0) * SPEED).min(span), span))
 }
 
+/// The picture of `cover` as it stands this frame, `image` at rest.
+pub(super) fn shown_rect(ctx: &egui::Context, cover: &Response, image: Rect) -> Rect {
+    ctx.data(|d| d.get_temp(cover.id.with("shown")))
+        .unwrap_or(image)
+}
+
 /// Where a cover's ⋮ goes on `shown`, the cover as it stands this frame.
 pub(super) fn dots_rect(shown: Rect) -> Rect {
     const SIZE: f32 = 32.0;
@@ -689,11 +711,7 @@ pub(super) fn cover_dots(ui: &mut Ui, cover: &Response, image: Rect) -> Option<R
     if !pointed && !cover.has_focus() {
         return None;
     }
-    let shown = ui
-        .ctx()
-        .data(|d| d.get_temp::<Rect>(cover.id.with("shown")))
-        .unwrap_or(image);
-    let rect = dots_rect(shown);
+    let rect = dots_rect(shown_rect(ui.ctx(), cover, image));
     let response = ui
         .interact(rect, cover.id.with("options"), Sense::CLICK)
         .on_hover_text(tr("Options"));

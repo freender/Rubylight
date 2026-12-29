@@ -342,7 +342,12 @@ impl Launcher {
                                     }
                                 }
                                 // The Favourites card goes with its star: the focus goes back to
-                                // its neighbour instead, as Delete on the card does.
+                                // its neighbour instead, as Delete on the card does. Any other card
+                                // of a favourite stays, or its page moves the focus on.
+                                let on_shelf = self
+                                    .focused_key
+                                    .as_deref()
+                                    .is_some_and(|key| key.starts_with("favourite:"));
                                 if let (
                                     GameAction::Unstar,
                                     GameTarget::Library {
@@ -350,6 +355,7 @@ impl Launcher {
                                         favourite: true,
                                     },
                                 ) = (actions[n], game)
+                                    && on_shelf
                                 {
                                     let starred =
                                         console::favourite_games(&sources, &self.favourites);

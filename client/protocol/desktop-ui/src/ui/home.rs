@@ -332,6 +332,7 @@ impl Launcher {
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
                     star: None,
+                    starred: false,
                 }
             })
             .collect();
@@ -351,6 +352,7 @@ impl Launcher {
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
                     star: Some(&item.favourite),
+                    starred: false,
                 }
             })
             .collect();
@@ -619,6 +621,11 @@ impl Launcher {
             request_listed_cover(ui, view, host, app, own, commands);
         }
         let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
+        if item.starred && ui.is_rect_visible(image) {
+            let mut star = Vec::new();
+            star_mark(&mut star, shown_rect(ui.ctx(), &response, image));
+            ui.painter().extend(star);
+        }
         self.card_answers(ui, item, &response, image, first, commands)
     }
 
@@ -718,8 +725,10 @@ pub(super) struct CoverItem<'a> {
     pub key: String,
     /// The game it is, on every shelf the same: the focus moves on when Hide takes it.
     pub game: String,
-    /// The favourite it stands for on the favourites' shelf, where Delete takes the star off.
+    /// The favourite it stands for on the favourites' shelf or a Home that slides, where Delete takes the star off.
     pub star: Option<&'a crate::config::Favourite>,
+    /// Whether its picture shows a star. The favourites' own shelf needs none.
+    pub starred: bool,
 }
 
 impl<'a> CoverItem<'a> {
@@ -735,6 +744,7 @@ impl<'a> CoverItem<'a> {
             key,
             game: entry.key.clone(),
             star: None,
+            starred: false,
         }
     }
 

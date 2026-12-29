@@ -298,6 +298,11 @@ pub struct Launcher {
     /// The game of the first screen that was left for all games, and whether the focus is on their first line.
     slides_left: Option<String>,
     slides_first_line: bool,
+    /// The games of the row as last drawn: the focus moves on in this order from one that left it.
+    slides_order: Vec<String>,
+    /// The focus was given back to a card in the last frame, and in this one or the last.
+    slides_gave: bool,
+    slides_settles: bool,
     /// How far down the row of games is on a Home that slides, 0 on any other page, and whether its Play is on.
     slides_row: f32,
     slides_play: bool,
@@ -595,6 +600,9 @@ impl Launcher {
             slides: cfg!(target_os = "tvos"),
             slides_left: None,
             slides_first_line: false,
+            slides_order: Vec::new(),
+            slides_gave: false,
+            slides_settles: false,
             slides_row: 0.0,
             slides_play: false,
             work_host: None,

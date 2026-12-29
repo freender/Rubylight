@@ -1463,6 +1463,118 @@ fn a_wide_card_asks_for_its_art_and_falls_back_to_the_cover() {
     shoot_page(&mut f, "slides-wide-cover");
 }
 
+/// Presses `key` and does with a star what the app does before the next frame.
+fn press_star(f: &mut Frames, key: Key) {
+    let commands = f.frame(crate::ui::tests::tap_key(key).to_vec());
+    let stars = commands.into_iter().filter_map(|c| match c {
+        Command::ToggleFavourite(star) => Some(star),
+        _ => None,
+    });
+    let stars: Vec<_> = stars.collect();
+    assert_eq!(stars.len(), 1, "{key:?}");
+    for star in stars {
+        crate::config::toggle_favourite(&mut f.l.favourites, star);
+    }
+    settled(f);
+}
+
+/// The second line of a game's menu, its star.
+fn star_from_menu(f: &mut Frames) {
+    f.press(Key::F2);
+    settled(f);
+    f.press(Key::ArrowDown);
+    press_star(f, Key::Enter);
+}
+
+/// The focused card stands whole in the window and has the focus egui knows of.
+fn holds_focus(f: &Frames, key: &str) {
+    assert_eq!(f.l.focused_key.as_deref(), Some(key));
+    let at = rect_of(f, focused(f).expect("a focus"));
+    assert!(at.left() >= 0.0 && at.right() <= f.size.x, "{at:?}");
+}
+
+/// A star moves its game up to the last played one at once, and the focus goes along. A game that is in the
+/// row only for its star leaves with it, and the focus goes to the next one.
+#[test]
+fn a_star_moves_a_game_in_the_row_and_the_focus_with_it() {
+    for wide in [true, false] {
+        let mut f = sliding_home(wide);
+        let shot = |name: &str| format!("stars-{}{name}", if wide { "wide-" } else { "" });
+        go(&mut f, Key::ArrowDown);
+        let plain = f.l.slides_order.clone();
+        let row = f.l.page_scrolled;
+        assert!(plain.len() > 5, "{plain:?}");
+        for _ in 0..4 {
+            go(&mut f, Key::ArrowRight);
+        }
+        holds_focus(&f, &plain[4]);
+        star_from_menu(&mut f);
+        assert_eq!(f.l.slides_order[..2], [plain[0].clone(), plain[4].clone()]);
+        holds_focus(&f, &plain[4]);
+        assert_eq!(f.l.page_scrolled, row);
+        shoot_page(&mut f, &shot("added"));
+        // Delete is the same star's, and sends the game back to where it was.
+        press_star(&mut f, Key::Delete);
+        assert_eq!(f.l.slides_order, plain);
+        holds_focus(&f, &plain[4]);
+        assert_eq!(f.l.page_scrolled, row);
+
+        // A game that was never played, from all games.
+        let mut in_grid = go(&mut f, Key::ArrowDown);
+        let played = |key: &str| plain.contains(&key.replace("all:game:", "mine:"));
+        for _ in 0..40 {
+            if !played(&in_grid) {
+                break;
+            }
+            let was = in_grid;
+            in_grid = go(&mut f, Key::ArrowRight);
+            if in_grid == was {
+                in_grid = go(&mut f, Key::ArrowDown);
+            }
+        }
+        assert!(!played(&in_grid), "{in_grid}");
+        let grid = f.l.page_scrolled;
+        star_from_menu(&mut f);
+        holds_focus(&f, &in_grid);
+        assert_eq!(f.l.page_scrolled, grid);
+        shoot_page(&mut f, &shot("grid"));
+        let new = in_grid.replace("all:game:", "mine:");
+        assert_eq!(f.l.slides_order[1], new);
+        while f
+            .l
+            .focused_key
+            .as_deref()
+            .is_some_and(|k| k.starts_with("all:game:"))
+        {
+            go(&mut f, Key::ArrowUp);
+        }
+        while f.l.focused_key.as_deref() != Some(&plain[0]) {
+            go(&mut f, Key::ArrowLeft);
+        }
+        assert_eq!(go(&mut f, Key::ArrowRight), new);
+        shoot_page(&mut f, &shot("row"));
+        star_from_menu(&mut f);
+        assert_eq!(f.l.slides_order, plain);
+        holds_focus(&f, &plain[1]);
+        assert_eq!(f.l.page_scrolled, row);
+    }
+}
+
+/// Back on a Home whose row lost the game it was left from, by its page's star, the next one has the focus.
+#[test]
+fn a_row_left_from_a_game_that_is_gone_focuses_the_next_one() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowDown);
+    let row = f.l.slides_order.clone();
+    f.l.slides_order.insert(1, "mine:gone".into());
+    f.l.slides_left = Some("mine:gone".into());
+    f.l.restore_key = Some("mine:gone".into());
+    settled(&mut f);
+    holds_focus(&f, &row[1]);
+    go(&mut f, Key::ArrowDown);
+    assert_eq!(go(&mut f, Key::Escape), row[1]);
+}
+
 /// The round Play does what Home's Play does, and the star beside it keeps the game.
 #[test]
 fn a_sliding_homes_buttons_play_and_star_the_game() {
