@@ -88,8 +88,8 @@ pub use about::SOURCE as ABOUT_SOURCE;
 pub use cards::focus_has_options;
 use cards::*;
 pub(crate) use chrome::BACK_SIZE;
-pub use covers::{is_no_game, tile_ends};
 use covers::*;
+pub use covers::{is_no_game, tile_ends};
 #[cfg(any(target_os = "ios", test))]
 pub use dialogs::MenuOutcome;
 use dialogs::*;
@@ -293,6 +293,11 @@ pub struct Launcher {
     hero: Option<home::Hero>,
     /// The game a TV's stage follows the focus to.
     follow: home::Follow,
+    /// Prototype: Home is two screens that slide, on an Apple TV.
+    slides: bool,
+    /// The game of the first screen that was left for all games, and whether the focus is on their first line.
+    slides_left: Option<String>,
+    slides_first_line: bool,
     /// Current, eligible Work page only. The local preference lives on the PC record.
     work_host: Option<u64>,
     /// Only a check requested here should keep the Work action busy during a native read.
@@ -584,6 +589,9 @@ impl Launcher {
             header_width: 0.0,
             hero: None,
             follow: Default::default(),
+            slides: cfg!(target_os = "tvos"),
+            slides_left: None,
+            slides_first_line: false,
             work_host: None,
             work_check: None,
             work_offer: None,

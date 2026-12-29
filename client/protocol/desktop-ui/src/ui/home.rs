@@ -9,6 +9,7 @@ use egui::TextureHandle;
 
 mod hero;
 mod shelves;
+mod slides;
 pub mod tip;
 pub mod tip_flow;
 #[cfg(test)]
@@ -183,6 +184,10 @@ impl Launcher {
         let mut first = true;
         self.page_scrolled = stage_scroll(ui, "home", to_top, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            if self.home_slides(view, &data) {
+                self.slides(ui, view, sources, &data, commands);
+                return;
+            }
             let before = self.focused_key.clone();
             let top = ui.cursor().min;
             self.home_top(ui, view, sources, &data, &mut first, commands);

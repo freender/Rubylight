@@ -1322,6 +1322,60 @@ fn a_note_in_two_rows_leaves_no_word_alone() {
     out.textures_delta.clear();
 }
 
+/// Down slides from the row of games to all of them and Up slides back to the game it was left from.
+#[test]
+fn a_tvs_home_slides_between_its_row_and_all_games() {
+    let mut f = on_an_apple_tv();
+    f.l.slides = true;
+    rest(&mut f);
+    let key = |f: &Frames| f.l.focused_key.clone().unwrap_or_default();
+    assert!(key(&f).starts_with("mine:"), "{}", key(&f));
+    shoot_page(&mut f, "slides-1");
+    f.press(Key::ArrowRight);
+    f.press(Key::ArrowRight);
+    (0..4).for_each(|_| rest(&mut f));
+    let left = key(&f);
+    assert_eq!(f.l.page_scrolled, 0.0);
+    shoot_page(&mut f, "slides-2");
+    f.frame(tap_key(Key::ArrowDown).to_vec());
+    for n in 0..40 {
+        f.frame(Vec::new());
+        if f.l.page_scrolled > f.size.y * 0.4 {
+            shoot_page(&mut f, &format!("slides-3-{n}"));
+            break;
+        }
+    }
+    (0..4).for_each(|_| rest(&mut f));
+    assert!(key(&f).starts_with("all:game:"), "{}", key(&f));
+    assert!(
+        (f.l.page_scrolled - f.size.y).abs() < 1.0,
+        "{}",
+        f.l.page_scrolled
+    );
+    shoot_page(&mut f, "slides-4");
+    f.press(Key::ArrowDown);
+    (0..4).for_each(|_| rest(&mut f));
+    assert!(f.l.page_scrolled > f.size.y, "{}", f.l.page_scrolled);
+    shoot_page(&mut f, "slides-5");
+    f.press(Key::ArrowUp);
+    (0..4).for_each(|_| rest(&mut f));
+    assert!(
+        (f.l.page_scrolled - f.size.y).abs() < 1.0,
+        "{}",
+        f.l.page_scrolled
+    );
+    f.press(Key::ArrowUp);
+    (0..4).for_each(|_| rest(&mut f));
+    assert_eq!(key(&f), left);
+    assert_eq!(f.l.page_scrolled, 0.0);
+    f.press(Key::ArrowUp);
+    (0..4).for_each(|_| rest(&mut f));
+    assert!(key(&f).starts_with("top-"), "{}", key(&f));
+    f.press(Key::ArrowDown);
+    (0..4).for_each(|_| rest(&mut f));
+    assert!(key(&f).starts_with("mine:"), "{}", key(&f));
+}
+
 /// At the end of a grid the last two rows show whole, with no empty strip over the button hints.
 #[test]
 fn a_tv_shows_the_last_two_rows_whole() {

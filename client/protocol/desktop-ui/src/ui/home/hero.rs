@@ -234,6 +234,60 @@ impl Launcher {
         }
     }
 
+    /// What the first of Home's sliding screens says and shows of its game: what [`Self::home_stage`] does.
+    pub(super) fn lead(
+        &self,
+        ui: &Ui,
+        view: &View<'_>,
+        sources: &[Source<'_>],
+        home: &HomeData,
+        commands: &mut Vec<Command>,
+    ) -> Option<slides::Lead> {
+        let hero = home.hero.as_ref()?;
+        let host = view.hosts.get(hero.host)?;
+        let source = sources.iter().find(|s| s.id == hero.host)?;
+        let game = source
+            .library
+            .and_then(|l| l.games.iter().find(|g| g.app_id == hero.app))?;
+        let state = self.play_state(host, source, game);
+        let running = live_running(host, &state);
+        let entry = home.library.shown_entry_for(hero.host, hero.app);
+        let known = Known::of(
+            game,
+            played_minutes(entry, sources, source, game),
+            view.hosts,
+        );
+        let recency = entry.map_or_else(String::new, |e| {
+            let played = console::last_played(e, sources, &self.recents);
+            console::list_line(e, played, unix_now())
+        });
+        // The line of a game nobody counted names its launcher itself.
+        let known = Known {
+            store: if known.minutes.is_none() && recency.starts_with(&known.store) && !running {
+                String::new()
+            } else {
+                known.store
+            },
+            ..known
+        };
+        let (status, facts) = game_lines(host, &state, running, known, recency);
+        let problem = state.list_problem(host);
+        let mut lines: Vec<Line> = facts.into_iter().collect();
+        if let Some(why) = &problem {
+            lines.push(Line::new(why.clone(), *ERROR).rows(3));
+        }
+        let picture = if self.settings.home_artwork {
+            self.stage_picture(ui, view, host, hero.app, &hero.title, Some(game), commands)
+        } else {
+            Picture::Plain
+        };
+        Some(slides::Lead {
+            status,
+            lines,
+            picture,
+        })
+    }
+
     /// The stage of Home: the game to continue, with Resume or Play and what else can be done with it.
     pub(super) fn home_stage(
         &mut self,
