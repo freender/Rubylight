@@ -1297,6 +1297,61 @@ fn hero_art_textures_are_bounded_by_lru_cap() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A row of cards keeps small copies of its own: they push no full size art out, are cut to the card and
+/// are made again when the window gets denser.
+#[test]
+fn card_art_is_small_and_apart_from_hero_art() {
+    let ctx = egui::Context::default();
+    let (store, dir) = art_store("card-art");
+    let (waker, woken) = telling_waker();
+    let mut hosts = Hosts::without_discovery(vec![paired_record("uid")], waker);
+    hosts.set_identity(test_client_identity());
+    let id = hosts.list[0].id;
+    hosts.list[0].reach = Reach::Offline;
+    let full = ctx.load_texture("full", egui::ColorImage::example(), Default::default());
+    Arc::make_mut(&mut hosts.list[0].hero_art).insert(99, Art::Ready(full));
+    let count = (HERO_ART_CAP + 4) as i32;
+    let land = |hosts: &mut Hosts| {
+        woken
+            .recv_timeout(Duration::from_secs(10))
+            .expect("a card's art reads from the cache");
+        hosts.drain(&ctx);
+    };
+    for app in 1..=count {
+        let path = store.art_path("uid", app, "hero-v1");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, png_of([1920, 620], [80, 120, 200])).unwrap();
+        hosts.request_card_art(id, app, "v1", &store);
+        land(&mut hosts);
+        hosts.covers_shown(&ctx, &store);
+    }
+    let size = |hosts: &Hosts, app| match hosts.list[0].card_art.art.get(&app) {
+        Some(Art::Ready(texture)) => Some(texture.size()),
+        _ => None,
+    };
+    assert!((1..=count).all(|app| size(&hosts, app) == Some([240, 135])));
+    assert!(matches!(
+        hosts.list[0].hero_art.get(&99),
+        Some(Art::Ready(_))
+    ));
+
+    // One made for fewer pixels than the window has by now is made again, also when it was on its way.
+    end_pass(&ctx);
+    Arc::make_mut(&mut hosts.list[0].card_art.art).insert(1, Art::Dropped);
+    hosts.request_card_art(id, 1, "v1", &store);
+    ctx.set_pixels_per_point(2.0);
+    end_pass(&ctx);
+    hosts.covers_shown(&ctx, &store);
+    land(&mut hosts);
+    let dropped = |art: &Art| matches!(art, Art::Dropped);
+    assert!(hosts.list[0].card_art.art.values().all(dropped));
+    hosts.request_card_art(id, 1, "v1", &store);
+    land(&mut hosts);
+    assert_eq!(size(&hosts, 1), Some([480, 270]));
+    end_pass(&ctx);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn offline_host_loads_cached_hero_art_from_disk() {
     let ctx = egui::Context::default();

@@ -47,6 +47,8 @@ pub struct Host {
     pub art: Arc<HashMap<i32, Art>>,
     /// Wide hero key art fetched when `artwork.hero.is_some()` (or cached from SteamGridDB).
     pub hero_art: Arc<HashMap<i32, Art>>,
+    /// Small copies of it, for cards.
+    pub card_art: nightjar_desktop_ui::hosts_model::CardArt,
     /// The cover version each `art` entry was asked for (empty for classic box art).
     pub(super) art_versions: Arc<HashMap<i32, String>>,
     /// The artwork version each `hero_art` entry was asked for.
@@ -440,6 +442,7 @@ impl Host {
             art: Arc::clone(&self.art),
             offline_covers: self.paired() && !self.record.unique_id.is_empty(),
             hero_art: Arc::clone(&self.hero_art),
+            card_art: self.card_art.clone(),
             art_versions: Arc::clone(&self.art_versions),
             hero_art_versions: Arc::clone(&self.hero_art_versions),
             art_sized: Arc::clone(&self.art_sized),

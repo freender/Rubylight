@@ -12,6 +12,8 @@ Nightjar runs on Apple TV 4K with tvOS 17 or later. It uses the iPhone app’s V
 
 Under **Settings › Mouse & keyboard**, turn off **Auto-open keyboard for text fields** to open the keyboard manually. With a paired keyboard, **Right Option as Windows key** sends that key to the PC.
 
+**Your games** on Home shows wide pictures, four side by side. Turn off **Settings › App › Wide cards on Home** for covers.
+
 ### Siri Remote as a mouse
 
 A physical Siri Remote (1st or 2nd generation) can move the PC’s mouse during a stream. It is off unless you turn it on.

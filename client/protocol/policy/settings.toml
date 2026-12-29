@@ -5780,6 +5780,13 @@ override_allowed = false
 android_key = "checkbox_small_icon_mode"
 
 [[desktop_setting]]
+key = "home_wide_cards"
+rust_type = "bool"
+default_expr = "true"
+scope = "global"
+override_allowed = false
+
+[[desktop_setting]]
 key = "games_outside"
 rust_type = "bool"
 default_expr = "cfg!(target_os = \"tvos\")"

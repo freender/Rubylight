@@ -119,6 +119,7 @@ fn by_itself(command: &Command) -> bool {
         Command::LoadApps(_)
             | Command::RequestArt { .. }
             | Command::RequestHeroArt { .. }
+            | Command::RequestCardArt { .. }
             | Command::RequestAutomaticArt { .. }
             | Command::WantFacts(_)
             | Command::ReadLaunchMonitors(_)
@@ -389,6 +390,11 @@ mod tests {
                 version: String::new(),
             },
             Command::RequestHeroArt {
+                host: 1,
+                app: 7,
+                version: String::new(),
+            },
+            Command::RequestCardArt {
                 host: 1,
                 app: 7,
                 version: String::new(),

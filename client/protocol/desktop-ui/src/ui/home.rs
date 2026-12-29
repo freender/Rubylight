@@ -618,12 +618,26 @@ impl Launcher {
             let own = cover.is_some_and(|c| c.own);
             request_listed_cover(ui, view, host, app, own, commands);
         }
-        self.focus_card(&response, &item.key, &item.game, first);
+        let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
+        self.card_answers(ui, item, &response, image, first, commands)
+    }
+
+    /// What a game's card does with the focus and a press, its picture at `image`. True when Delete took its
+    /// star off.
+    pub(super) fn card_answers(
+        &mut self,
+        ui: &mut Ui,
+        item: &CoverItem<'_>,
+        response: &Response,
+        image: Rect,
+        first: bool,
+        commands: &mut Vec<Command>,
+    ) -> bool {
+        self.focus_card(response, &item.key, &item.game, first);
         if response.has_focus() {
             self.follow(ui.ctx(), item.host, item.app, item.title);
         }
-        let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
-        let dots = cover_dots(ui, &response, image);
+        let dots = cover_dots(ui, response, image);
         if response.clicked() {
             stage::selected(ui.ctx(), item.host, item.app, image);
             self.open(Screen::Game {
@@ -637,7 +651,7 @@ impl Launcher {
         if let Some(star) = star {
             commands.push(Command::ToggleFavourite(star.clone()));
         }
-        if let Some(anchor) = menu_request(ui, &response, dots.as_ref()) {
+        if let Some(anchor) = menu_request(ui, response, dots.as_ref()) {
             let game = GameTarget::Library {
                 app: item.app,
                 favourite: item.star.is_some(),

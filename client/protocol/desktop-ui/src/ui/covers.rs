@@ -490,7 +490,7 @@ pub(super) fn poster(
     if !frame::shows_words(&ctx, at.y + CAPTION_LINE) {
         return response;
     }
-    caption_name(ui, &response, at, name, width);
+    caption_name(ui, &response, at, name, width, *ON_SURFACE);
     if caption.lines > 1
         && let Some(words) = badge.words()
         && frame::shows_words(&ctx, at.y + 2.0 * CAPTION_LINE)
@@ -501,7 +501,69 @@ pub(super) fn poster(
             }
             _ => words,
         };
-        caption_about(ui, at + vec2(0.0, CAPTION_LINE), &words, badge.dot(), width);
+        let at = at + vec2(0.0, CAPTION_LINE);
+        caption_about(ui, at, &words, badge.dot(), width, *ON_SURFACE_VARIANT);
+    }
+    response
+}
+
+/// A wide card's height at `width`: 16:9.
+pub(super) fn wide_height(width: f32) -> f32 {
+    (width * 9.0 / 16.0).floor()
+}
+
+/// A game as a wide card with its words on the picture, else as [`poster`]. A cover standing in for wide art
+/// is cut to the card.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn wide_card(
+    ui: &mut Ui,
+    key: &str,
+    art_id: Id,
+    name: &str,
+    art: Option<&Art>,
+    badge: Badge,
+    width: f32,
+) -> Response {
+    /// From the card's edges to its words, and how far up the shade under them reaches.
+    const INSET: f32 = 11.0;
+    const SHADE: f32 = 0.55;
+    let size = vec2(width, wide_height(width));
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, ui.scope_id().with(("slot", key)), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, badge.said(name)));
+    if !ui.is_rect_visible(rect.expand(glass::focus_reach(ui.ctx()))) {
+        return response;
+    }
+    let ctx = ui.ctx().clone();
+    let feel = glass::feel(&ctx, &response, 1.0, 1.0);
+    let r = t::RADIUS_COVER;
+    let shown = glass::scaled_rect(rect, feel.scale);
+    ctx.data_mut(|d| d.insert_temp(response.id.with("shown"), shown));
+    let mut shapes = Vec::new();
+    cover_art(ui, &mut shapes, shown, width, r, art_id, name, art, false);
+    if badge == Badge::NotInstalled {
+        glass::solid(&mut shapes, &ctx, shown, r, NIGHT.gamma_multiply(0.55));
+    }
+    let foot = Color32::from_black_alpha(200);
+    let stops = [(1.0 - SHADE, Color32::TRANSPARENT), (1.0, foot)];
+    let shade = glass::gradient(shown, 180.0, &stops);
+    glass::shaded(&mut shapes, &ctx, shown, r, &[1.0 - SHADE], &shade);
+    pointed_at(&mut shapes, &ctx, shown, r, &feel);
+    ui.painter().extend(shapes);
+    if let Some(bounds) = focus_bounds(&ctx, shown, &response) {
+        let mut ring = Vec::new();
+        glass::focus(&mut ring, &ctx, bounds, r, false);
+        glass::defer_focused(ui, ring);
+    }
+    let room = width - 2.0 * INSET;
+    let words = badge.words();
+    let lines = 1.0 + f32::from(u8::from(words.is_some()));
+    let at = rect.left_bottom() + vec2(INSET, 4.0 - INSET - lines * CAPTION_LINE);
+    caption_name(ui, &response, at, name, room, Color32::WHITE);
+    if let Some(words) = words {
+        let at = at + vec2(0.0, CAPTION_LINE);
+        let ink = Color32::from_white_alpha(200);
+        caption_about(ui, at, &words, badge.dot(), room, ink);
     }
     response
 }
@@ -524,8 +586,7 @@ fn pointed_at(out: &mut Vec<Shape>, ctx: &egui::Context, rect: Rect, r: f32, fee
 }
 
 /// The second line under a cover: a dot when the game runs or sleeps, and a word or two in the quieter ink.
-fn caption_about(ui: &Ui, at: Pos2, words: &str, dot: Option<Color32>, width: f32) {
-    let ink = *ON_SURFACE_VARIANT;
+fn caption_about(ui: &Ui, at: Pos2, words: &str, dot: Option<Color32>, width: f32, ink: Color32) {
     let mut x = at.x;
     if let Some(dot) = dot {
         let center = pos2(x + DOT / 2.0, at.y + CAPTION_LINE / 2.0 + 0.5);
@@ -542,8 +603,7 @@ fn caption_about(ui: &Ui, at: Pos2, words: &str, dot: Option<Color32>, width: f3
 
 /// The name under a cover, cut with "…". While the cover has the focus one that does not fit runs
 /// sideways on its line instead, for two passes.
-fn caption_name(ui: &Ui, cover: &Response, at: Pos2, name: &str, room: f32) {
-    let ink = *ON_SURFACE;
+fn caption_name(ui: &Ui, cover: &Response, at: Pos2, name: &str, room: f32, ink: Color32) {
     let font = semibold(text::LABEL);
     let since_id = cover.id.with("caption-since");
     let (now, window_focused) = ui.input(|i| (i.time, i.focused));

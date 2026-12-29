@@ -238,8 +238,8 @@ pub(in crate::ui) fn starts_games(tv: bool) -> bool {
     !tv || cfg!(target_os = "tvos")
 }
 
-/// Rows only an Apple TV draws: no computer, phone or webOS TV has a Siri Remote.
-const APPLE_TV_ONLY: &[&str] = &["siri_remote_pointer"];
+/// Rows only an Apple TV draws: no computer, phone or webOS TV has a Siri Remote or its Home.
+const APPLE_TV_ONLY: &[&str] = &["siri_remote_pointer", "home_wide_cards"];
 
 pub(super) fn is_apple_tv_only(id: &str) -> bool {
     APPLE_TV_ONLY.contains(&id)

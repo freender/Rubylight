@@ -142,6 +142,37 @@ impl Art {
     }
 }
 
+/// Small copies of games' wide art, for cards: apart from the full size, of which only a few are kept.
+#[derive(Clone, Default)]
+pub struct CardArt {
+    pub art: Arc<HashMap<i32, Art>>,
+    /// The artwork version each was asked for.
+    pub versions: Arc<HashMap<i32, String>>,
+    /// When each whose download failed may be asked for again.
+    pub retry: Arc<HashMap<i32, Instant>>,
+}
+
+impl CardArt {
+    pub fn begin(&mut self, app: i32, version: &str, retry_ready: bool) -> Option<String> {
+        let (art, versions) = (&mut self.art, &mut self.versions);
+        Art::begin(
+            app,
+            version,
+            art,
+            versions,
+            &mut self.retry,
+            None,
+            retry_ready,
+        )
+    }
+
+    pub fn forget(&mut self, app: i32) {
+        Arc::make_mut(&mut self.art).remove(&app);
+        Arc::make_mut(&mut self.versions).remove(&app);
+        Arc::make_mut(&mut self.retry).remove(&app);
+    }
+}
+
 /// The time a sleep or PC power token was handed out by the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Handed(pub Instant);
@@ -356,6 +387,7 @@ pub struct Host {
     /// The cover worker can check this PC's disk cache without a network request.
     pub offline_covers: bool,
     pub hero_art: Arc<HashMap<i32, Art>>,
+    pub card_art: CardArt,
     pub art_versions: Arc<HashMap<i32, String>>,
     pub hero_art_versions: Arc<HashMap<i32, String>>,
     pub art_sized: Arc<HashMap<i32, f32>>,
@@ -388,6 +420,7 @@ impl Host {
             art: Arc::new(HashMap::new()),
             offline_covers: false,
             hero_art: Arc::new(HashMap::new()),
+            card_art: CardArt::default(),
             art_versions: Arc::new(HashMap::new()),
             hero_art_versions: Arc::new(HashMap::new()),
             art_sized: Arc::new(HashMap::new()),
@@ -488,6 +521,28 @@ impl Host {
     /// The version of a game's wide art to ask for; None while it is here, on its way or known to be
     /// missing. `offered` when an art service may have it where the PC has none.
     pub fn wide_request(&self, app: i32, offered: bool) -> Option<String> {
+        let (art, versions) = (&self.hero_art, &self.hero_art_versions);
+        self.wide_wanted(app, offered, art, versions, &self.hero_art_retry)
+    }
+
+    /// [`Self::wide_request`] for the small copy a card shows.
+    pub fn card_request(&self, app: i32, offered: bool) -> Option<String> {
+        let CardArt {
+            art,
+            versions,
+            retry,
+        } = &self.card_art;
+        self.wide_wanted(app, offered, art, versions, retry)
+    }
+
+    fn wide_wanted(
+        &self,
+        app: i32,
+        offered: bool,
+        art: &HashMap<i32, Art>,
+        versions: &HashMap<i32, String>,
+        retry: &HashMap<i32, Instant>,
+    ) -> Option<String> {
         let game = self
             .library()?
             .games
@@ -497,16 +552,14 @@ impl Host {
             return None;
         }
         let version = game.artwork.version.as_str();
-        let known = self.hero_art_versions.get(&app);
+        let known = versions.get(&app);
         if known.is_some_and(|known| known != version && !version.is_empty()) {
             return Some(version.to_owned());
         }
         // Away, one look at the disk is enough: it is asked for again once the PC is back. One given up
         // for room is on the disk.
-        let looked = known.is_some() && !matches!(self.hero_art.get(&app), Some(Art::Dropped));
-        if Art::held(app, &self.hero_art, &self.hero_art_retry, false)
-            || (self.reach != Reach::Online && looked)
-        {
+        let looked = known.is_some() && !matches!(art.get(&app), Some(Art::Dropped));
+        if Art::held(app, art, retry, false) || (self.reach != Reach::Online && looked) {
             return None;
         }
         Some(version.to_owned())

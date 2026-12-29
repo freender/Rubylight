@@ -261,6 +261,7 @@ pub(super) const SECTION_KEYS: [&[&[&str]]; SECTION_COUNT] = [
         &["minimize_to_tray"],
         &["home_card_size"],
         &["home_artwork"],
+        &["home_wide_cards"],
         &["games_outside"],
         &["duo_rail_right"],
         &["show_debug_settings"],

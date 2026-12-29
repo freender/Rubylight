@@ -1323,8 +1323,9 @@ fn a_note_in_two_rows_leaves_no_word_alone() {
 }
 
 /// A TV's Home that slides, on an Apple TV with its own way of moving the focus.
-fn sliding_home() -> Frames {
+fn sliding_home(wide: bool) -> Frames {
     let mut f = on_an_apple_tv();
+    f.l.settings.home_wide_cards = wide;
     f.l.apple_tv = true;
     f.l.slides = true;
     settled(&mut f);
@@ -1345,17 +1346,24 @@ fn go(f: &mut Frames, key: Key) -> String {
 /// game each was left from.
 #[test]
 fn a_tvs_home_slides_from_play_to_the_row_to_all_games() {
-    let mut f = sliding_home();
+    for wide in [true, false] {
+        slides_down_and_back(wide);
+    }
+}
+
+fn slides_down_and_back(wide: bool) {
+    let mut f = sliding_home(wide);
+    let shot = |name: &str| format!("slides-{}{name}", if wide { "wide-" } else { "" });
     let play = "hero-play";
     assert_eq!(f.l.focused_key.as_deref(), Some(play));
     assert_eq!(f.l.page_scrolled, 0.0);
     let last_played = f.l.hero.clone().expect("a game");
-    shoot_page(&mut f, "slides-home");
+    shoot_page(&mut f, &shot("home"));
     // The bar is over Play, the buttons beside it.
     assert!(go(&mut f, Key::ArrowUp).starts_with("top-"));
     assert_eq!(go(&mut f, Key::ArrowDown), play);
     assert_eq!(go(&mut f, Key::ArrowLeft), "hero-star");
-    shoot_page(&mut f, "slides-star");
+    shoot_page(&mut f, &shot("star"));
     assert_eq!(go(&mut f, Key::ArrowRight), play);
     assert_eq!(go(&mut f, Key::ArrowRight), "hero-options");
 
@@ -1368,25 +1376,32 @@ fn a_tvs_home_slides_from_play_to_the_row_to_all_games() {
         Some(&last_played),
         "the row starts with it"
     );
-    shoot_page(&mut f, "slides-row");
+    shoot_page(&mut f, &shot("row"));
     go(&mut f, Key::ArrowRight);
     let left = go(&mut f, Key::ArrowRight);
     assert!(left.starts_with("mine:") && left != first, "{left}");
     assert_eq!(f.l.page_scrolled, row);
     assert_ne!(f.l.hero.as_ref(), Some(&last_played), "the art follows");
     let in_row = rect_of(&f, focused(&f).expect("a focus")).width();
-    shoot_page(&mut f, "slides-row-3");
+    shoot_page(&mut f, &shot("row-3"));
 
     let all = go(&mut f, Key::ArrowDown);
     assert!(all.starts_with("all:game:"), "{all}");
     let width = rect_of(&f, focused(&f).expect("a focus")).width();
-    assert!((width - in_row).abs() < 1.0, "{width}, {in_row} in the row");
+    if wide {
+        assert!(
+            in_row * 4.0 < f.size.x && in_row * 5.0 > f.size.x,
+            "{in_row}"
+        );
+    } else {
+        assert!((width - in_row).abs() < 1.0, "{width}, {in_row} in the row");
+    }
     let second = f.l.page_scrolled;
     assert!(
         (second - row - f.size.y).abs() < 1.0,
         "{second} after {row}"
     );
-    shoot_page(&mut f, "slides-all");
+    shoot_page(&mut f, &shot("all"));
     go(&mut f, Key::ArrowDown);
     assert!(f.l.page_scrolled > second);
     go(&mut f, Key::ArrowUp);
@@ -1409,10 +1424,49 @@ fn a_tvs_home_slides_from_play_to_the_row_to_all_games() {
     assert!(f.l.on_first_page());
 }
 
+/// A wide card shows the small copy of its game's wide art and asks for one that is not here. Its cover stands
+/// in only once the game is known to have none.
+#[test]
+fn a_wide_card_asks_for_its_art_and_falls_back_to_the_cover() {
+    let mut f = sliding_home(true);
+    let first = go(&mut f, Key::ArrowDown);
+    assert!(first.starts_with("mine:"), "{first}");
+    let app = HERO_APP;
+    let cover = match f.hosts.list[0].art.get(&app) {
+        Some(Art::Ready(texture)) => texture.id(),
+        _ => panic!("a cover"),
+    };
+    let row = rect_of(&f, focused(&f).expect("a focus"));
+    let shows = |f: &Frames, texture: egui::TextureId| {
+        f.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Mesh(mesh) => {
+                mesh.texture_id == texture && row.expand(8.0).contains_rect(mesh.calc_bounds())
+            }
+            _ => false,
+        })
+    };
+    let asks = |commands: &[Command]| {
+        let of = |c: &&Command| matches!(c, Command::RequestCardArt { app: a, .. } if *a == app);
+        commands.iter().filter(of).count()
+    };
+    assert!(!shows(&f, cover));
+
+    Arc::make_mut(&mut f.hosts.list[0].card_art.art).remove(&app);
+    assert_eq!(asks(&f.frame(Vec::new())), 1);
+    assert!(!shows(&f, cover), "its wide art may still come");
+    let version = f.hosts.list[0].card_request(app, true).expect("wanted");
+    f.hosts.list[0].card_art.begin(app, &version, true);
+    assert_eq!(asks(&f.frame(Vec::new())), 0, "asked once");
+    Arc::make_mut(&mut f.hosts.list[0].card_art.art).insert(app, Art::Missing);
+    assert_eq!(asks(&f.frame(Vec::new())), 0);
+    assert!(shows(&f, cover));
+    shoot_page(&mut f, "slides-wide-cover");
+}
+
 /// The round Play does what Home's Play does, and the star beside it keeps the game.
 #[test]
 fn a_sliding_homes_buttons_play_and_star_the_game() {
-    let mut f = sliding_home();
+    let mut f = sliding_home(true);
     go(&mut f, Key::ArrowLeft);
     let starred = f.press(Key::Enter);
     let star =

@@ -15,6 +15,8 @@ const PEEK: f32 = 0.775;
 /// Between the name and the row's heading, and between the row and the button hints.
 const NAME_GAP: f32 = 4.0;
 const ROW_FOOT: f32 = 12.0;
+/// A wide card has no words under it to keep its focus ring off the hints.
+const WIDE_FOOT: f32 = 22.0;
 /// A row's focus keys start with this, all games' with [`GAME`].
 const MINE: &str = "mine:";
 const GAME: &str = "all:game:";
@@ -27,6 +29,10 @@ const SIDE_SIZE: f32 = 48.0;
 const SIDE_GAP: f32 = 28.0;
 const PLAY_OVER: f32 = 16.0;
 const WORD_GAP: f32 = 10.0;
+/// The room from the name to the row's heading that Play and its word take on the first screen.
+const PLAY_ROOM: f32 = PLAY_OVER + PLAY_SIZE + WORD_GAP + 34.0;
+/// How many wide cards stand side by side.
+const WIDE_CARDS: f32 = 4.0;
 
 /// What the first screen shows of its game.
 pub(super) struct Lead {
@@ -82,10 +88,18 @@ impl Launcher {
         let entries = data.library.shown();
         let mine = my_games(data);
         let caption = Caption::for_row(mine.iter().map(|item| item.badge));
-        let width = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
-        let size = vec2(width, cover_height(width) + caption.height());
+        let wide = self.settings.home_wide_cards;
+        let size = if wide {
+            let gaps = POSTER_GAP * (WIDE_CARDS - 1.0);
+            let width = ((ui.available_width() - gaps) / WIDE_CARDS).floor();
+            vec2(width, wide_height(width))
+        } else {
+            let width = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
+            vec2(width, cover_height(width) + caption.height())
+        };
         // Where the heading of the row stands in the window: on its own screen, and on the first one.
-        let rests = frame::page_rect(&ctx).height() - ROW_FOOT - size.y - shelves::HEAD_H;
+        let foot = if wide { WIDE_FOOT } else { ROW_FOOT };
+        let rests = frame::page_rect(&ctx).height() - foot - size.y - shelves::HEAD_H;
         let peeks = (window.height() * PEEK).max(rests + 1.0);
         self.slides_row = peeks - rests;
         let row = top + self.slides_row;
@@ -135,7 +149,8 @@ impl Launcher {
         }
 
         // The name stays in the window until all games push it out.
-        let foot = window.top() + rests - NAME_GAP - past_row;
+        // A low row leaves more room over it than Play has under the name.
+        let foot = window.top() + (rests - NAME_GAP).min(peeks - PLAY_ROOM) - past_row;
         ui.scope(|ui| {
             ui.multiply_opacity(1.0 - along);
             if let Some(lead) = &lead {
@@ -169,7 +184,11 @@ impl Launcher {
             let id = Id::unique("home-slides-row");
             shelves::row_of_covers(ui, id, mine.len(), size, &pinned, |ui, n| {
                 let first = n == 0 && !buttons;
-                self.game_cover(ui, view, &mine[n], caption, width, first, commands);
+                if wide {
+                    self.game_card(ui, view, &mine[n], size.x, first, commands);
+                } else {
+                    self.game_cover(ui, view, &mine[n], caption, size.x, first, commands);
+                }
             });
         });
         if on(&self.focused_key, MINE) {
@@ -245,6 +264,47 @@ impl Launcher {
 }
 
 impl Launcher {
+    /// A game of the row as a wide card: its wide art, else its cover, else its title's tile.
+    fn game_card(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        item: &CoverItem<'_>,
+        width: f32,
+        first: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let app = item.app as i32;
+        let pc = view.hosts.get(item.host);
+        let asked = pc.and_then(|pc| pc.card_request(app, view.hosts.art_offered()));
+        let wide = pc.and_then(|pc| pc.card_art.art.get(&app));
+        let wide = wide.filter(|art| !matches!(art, Art::Missing));
+        // The cover stands in only for a game known to have no wide art, or it would flash first.
+        let stand_in = wide.is_none() && asked.is_none();
+        let cover = item.cover(view.hosts).filter(|_| stand_in);
+        let art = match cover {
+            Some(c) => shown_cover_art(view, c.host, c.app, true),
+            None if asked.is_some() => Some(&Art::Loading),
+            None => wide,
+        };
+        let (host, of) = cover.map_or((item.host, item.app), |c| (c.host, c.app));
+        let id = Id::unique(("card-in", host, of, stand_in));
+        let response = wide_card(ui, &item.key, id, item.title, art, item.badge, width);
+        if ui.is_rect_visible(response.rect) {
+            if let Some(version) = asked {
+                commands.push(Command::RequestCardArt {
+                    host: item.host,
+                    app,
+                    version,
+                });
+            } else if stand_in {
+                let own = cover.is_some_and(|c| c.own);
+                request_listed_cover(ui, view, host, of, own, commands);
+            }
+        }
+        self.card_answers(ui, item, &response, response.rect, first, commands);
+    }
+
     /// To the first screen, with its game.
     fn slides_home(&mut self) {
         self.follow = Follow::default();

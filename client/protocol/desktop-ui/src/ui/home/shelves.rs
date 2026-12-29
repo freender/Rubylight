@@ -130,7 +130,7 @@ pub(super) fn row_of_covers(
     ));
     let end = (out.content_size.x - out.inner_rect.width()).max(0.0);
     let offset = out.state.clamped_offset().x;
-    let cover = row.with_max_y(row.top() + cover_height(size.x));
+    let cover = row.with_max_y(row.top() + cover_height(size.x).min(size.y));
     let by = (row.width() - left - right - step).max(step);
     for (forward, more) in [(false, offset > 1.0), (true, offset < end - 1.0)] {
         if more && pager(ui, jump_id, cover, forward) {

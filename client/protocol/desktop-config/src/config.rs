@@ -397,6 +397,8 @@ pub struct Settings {
     pub home_layout: HomeLayout,
     pub home_group: HomeGroup,
     pub home_card_size: CardSize,
+    /// Apple TV: Home's row of the player's games shows wide art, not covers.
+    pub home_wide_cards: bool,
     /// iPhone and iPad: the games show in the device's own search. Apple TV: the last played ones
     /// show on the Top Shelf (`nightjar_policy::games_outside`;
     /// Android's `checkbox_games_outside`). Without effect while a PIN lock is on.

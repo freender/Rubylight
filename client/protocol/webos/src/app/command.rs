@@ -524,6 +524,8 @@ impl<'a> App<'a> {
                         .load_wide_art(self.art_frame, &uuid, app, &version);
                 }
             }
+            // Only an Apple TV's Home has cards with wide art.
+            Command::RequestCardArt { .. } => {}
             Command::SaveSettings => {
                 self.save_settings();
                 self.pads.configure(&self.launcher.settings);

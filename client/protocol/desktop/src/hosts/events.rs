@@ -438,7 +438,84 @@ impl Hosts {
                         self.art_landed = true;
                     }
                 }
-                Event::HeroArtAway { id, app, version } => {
+                Event::CardArt {
+                    id,
+                    app,
+                    version,
+                    scale,
+                    retry,
+                    image,
+                } => {
+                    let frame = self.art_frame;
+                    let outgrown = scale < self.art_scale;
+                    let mut landed = None;
+                    if let Some(host) = self
+                        .get_mut(id)
+                        .filter(|h| h.card_art.versions.get(&app) == Some(&version))
+                    {
+                        let art = match image {
+                            // The window got denser while it loaded: it is made again from its file.
+                            Some(_) if outgrown => Art::Dropped,
+                            Some(image) => {
+                                let texture = ctx.load_texture(
+                                    format!("card-art-{id}-{app}"),
+                                    image,
+                                    egui::TextureOptions::LINEAR,
+                                );
+                                landed = Some(texture.id());
+                                Art::Ready(texture)
+                            }
+                            None => Art::Missing,
+                        };
+                        if retry {
+                            let wait = if host.reach == Reach::Online {
+                                ART_RETRY_INTERVAL
+                            } else {
+                                Duration::ZERO
+                            };
+                            Arc::make_mut(&mut host.card_art.retry)
+                                .insert(app, Instant::now() + wait);
+                        }
+                        Arc::make_mut(&mut host.card_art.art).insert(app, art);
+                    }
+                    if let Some(texture) = landed {
+                        self.art_used.insert(texture, frame);
+                        self.art_landed = true;
+                    }
+                }
+                Event::HeroArtAway {
+                    card: true,
+                    id,
+                    app,
+                    version,
+                } => {
+                    if let Some(host) = self
+                        .get_mut(id)
+                        .filter(|h| h.card_art.versions.get(&app) == Some(&version))
+                        && matches!(host.card_art.art.get(&app), Some(Art::Loading))
+                    {
+                        Arc::make_mut(&mut host.card_art.art).remove(&app);
+                    }
+                }
+                Event::HeroArtFailed {
+                    card: true,
+                    id,
+                    app,
+                    version,
+                } => {
+                    if let Some(host) = self
+                        .get_mut(id)
+                        .filter(|h| h.card_art.versions.get(&app) == Some(&version))
+                        && matches!(host.card_art.art.get(&app), Some(Art::Loading))
+                    {
+                        Arc::make_mut(&mut host.card_art.art).insert(app, Art::Missing);
+                        Arc::make_mut(&mut host.card_art.retry)
+                            .insert(app, Instant::now() + ART_RETRY_INTERVAL);
+                    }
+                }
+                Event::HeroArtAway {
+                    id, app, version, ..
+                } => {
                     if let Some(host) = self
                         .get_mut(id)
                         .filter(|h| h.hero_art_versions.get(&app) == Some(&version))
@@ -447,7 +524,9 @@ impl Hosts {
                         Arc::make_mut(&mut host.hero_art).remove(&app);
                     }
                 }
-                Event::HeroArtFailed { id, app, version } => {
+                Event::HeroArtFailed {
+                    id, app, version, ..
+                } => {
                     if let Some(host) = self
                         .get_mut(id)
                         .filter(|h| h.hero_art_versions.get(&app) == Some(&version))
@@ -1680,6 +1759,7 @@ fn invalidate_host_cover_textures(host: &mut Host, updated_covers: &[u32]) {
         sized.remove(&app);
         retry.remove(&app);
         hero_retry.remove(&app);
+        host.card_art.forget(app);
     }
 }
 

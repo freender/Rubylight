@@ -249,6 +249,7 @@ pub fn covers(hosts: &mut Hosts, ctx: &egui::Context) {
         crate::ambient::register_cover(ctx, art_tex.id(), &image);
         crate::ambient::register_prepared(ctx, hero_tex.id(), hero_soft);
         Arc::make_mut(&mut pc.art).insert(app, Art::Ready(art_tex));
+        Arc::make_mut(&mut pc.card_art.art).insert(app, Art::Ready(hero_tex.clone()));
         Arc::make_mut(&mut pc.hero_art).insert(app, Art::Ready(hero_tex));
     }
 }

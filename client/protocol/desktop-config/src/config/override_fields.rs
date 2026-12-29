@@ -391,6 +391,7 @@ settings_fields!(
     bool high_contrast,
     bool home_artwork,
     bool games_outside,
+    bool home_wide_cards,
     bool duo_rail_right,
     bool show_debug_settings,
     bool check_updates,

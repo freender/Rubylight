@@ -114,6 +114,16 @@ impl Hosts {
     /// SteamGridDB art is configured. Prefers local host hero cache/endpoint first, falling back
     /// to SteamGridDB hero art (cached or fetched) when the host has none or cannot be asked.
     pub fn request_hero_art(&mut self, id: u64, app: i32, version: &str, store: &Store) {
+        self.request_wide(id, app, version, store, None);
+    }
+
+    /// As [`Self::request_hero_art`], for the small copy of it a card shows.
+    pub fn request_card_art(&mut self, id: u64, app: i32, version: &str, store: &Store) {
+        self.request_wide(id, app, version, store, Some(self.art_scale));
+    }
+
+    /// `card` is the pixels per point to make a card's copy for; None asks for the full size.
+    fn request_wide(&mut self, id: u64, app: i32, version: &str, store: &Store, card: Option<f32>) {
         let Some(identity) = self.identity.clone() else {
             return;
         };
@@ -149,7 +159,14 @@ impl Hosts {
         let Some(host) = self.get_mut(id) else {
             return;
         };
-        let Some(version) = host.begin_hero_art(app, version) else {
+        let begun = match card {
+            Some(_) => {
+                let online = host.reach == Reach::Online;
+                host.card_art.begin(app, version, online)
+            }
+            None => host.begin_hero_art(app, version),
+        };
+        let Some(version) = begun else {
             return;
         };
         let away = host.reach != Reach::Online;
@@ -161,10 +178,16 @@ impl Hosts {
         };
         let cache = store.art_path(&record.unique_id, app, &hero_ver);
         let files = self.art_files.clone();
+        let failed = move |version| Event::HeroArtFailed {
+            card: card.is_some(),
+            id,
+            app,
+            version,
+        };
         self.load_art(move || {
             if let Ok(bytes) = std::fs::read(&cache) {
                 if let Some(img) = decode_image(&bytes) {
-                    return Some(hero_event(id, app, version, false, Some(img)));
+                    return Some(wide_event(card, id, app, version, false, Some(img)));
                 }
                 let _ = std::fs::remove_file(&cache);
             }
@@ -179,7 +202,7 @@ impl Hosts {
                 {
                     Ok(bytes) => {
                         let Some(img) = decode_image(&bytes) else {
-                            return Some(Event::HeroArtFailed { id, app, version });
+                            return Some(failed(version));
                         };
                         if keep_cover(&cache, &bytes) {
                             // Hero versions prune like box art versions do.
@@ -188,7 +211,7 @@ impl Hosts {
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .saved(&cache, app);
                         }
-                        return Some(hero_event(id, app, version, false, Some(img)));
+                        return Some(wide_event(card, id, app, version, false, Some(img)));
                     }
                     Err(e) if e.starts_with("not found") => {}
                     Err(e) => {
@@ -201,19 +224,40 @@ impl Hosts {
                 && let Some(bytes) = info.kept_hero(lookup)
                 && let Some(img) = decode_image(&bytes)
             {
-                return Some(hero_event(id, app, version, unasked.is_some(), Some(img)));
+                return Some(wide_event(
+                    card,
+                    id,
+                    app,
+                    version,
+                    unasked.is_some(),
+                    Some(img),
+                ));
             }
             match unasked {
-                Some(false) => return Some(Event::HeroArtAway { id, app, version }),
-                Some(true) => return Some(Event::HeroArtFailed { id, app, version }),
+                Some(false) => {
+                    return Some(Event::HeroArtAway {
+                        card: card.is_some(),
+                        id,
+                        app,
+                        version,
+                    });
+                }
+                Some(true) => return Some(failed(version)),
                 None => {}
             }
             if let Some((info, lookup)) = sgd_hero
                 && let Some(img) = info.hero(&lookup)
             {
-                return Some(hero_event(id, app, version, false, Some(color_image(img))));
+                return Some(wide_event(
+                    card,
+                    id,
+                    app,
+                    version,
+                    false,
+                    Some(color_image(img)),
+                ));
             }
-            Some(hero_event(id, app, version, false, None))
+            Some(wide_event(card, id, app, version, false, None))
         });
     }
 
@@ -232,6 +276,15 @@ impl Hosts {
         if grew || self.art_landed {
             self.sharpen_covers(store);
         }
+        if grew {
+            for host in &mut self.list {
+                for art in Arc::make_mut(&mut host.card_art.art).values_mut() {
+                    if matches!(art, Art::Ready(_)) {
+                        *art = Art::Dropped;
+                    }
+                }
+            }
+        }
         if std::mem::take(&mut self.art_landed) {
             self.drop_covers(COVER_BUDGET);
             let mut live = std::collections::HashSet::new();
@@ -241,7 +294,7 @@ impl Hosts {
                         live.insert(texture.id());
                     }
                 }
-                for art in host.hero_art.values() {
+                for art in host.hero_art.values().chain(host.card_art.art.values()) {
                     if let Art::Ready(texture) = art {
                         live.insert(texture.id());
                     }
@@ -336,7 +389,9 @@ impl Hosts {
         let mut heroes = Vec::new();
         let mut held = 0;
         for (at, host) in self.list.iter().enumerate() {
-            for (&app, art) in host.art.iter() {
+            let arts = host.art.iter().map(|art| (false, art));
+            let cards = host.card_art.art.iter().map(|art| (true, art));
+            for (card, (&app, art)) in arts.chain(cards) {
                 if let Art::Ready(texture) = art {
                     let bytes = texture.byte_size();
                     held += bytes;
@@ -346,6 +401,7 @@ impl Hosts {
                         app,
                         texture.id(),
                         bytes,
+                        card,
                     ));
                 }
             }
@@ -362,13 +418,17 @@ impl Hosts {
         }
         if held > budget {
             covers.sort_unstable_by_key(|&(used, at, app, ..)| (used, at, app));
-            for (used, at, app, texture, bytes) in covers {
+            for (used, at, app, texture, bytes, card) in covers {
                 if held <= budget || used >= self.art_frame {
                     break;
                 }
                 let host = &mut self.list[at];
-                Arc::make_mut(&mut host.art).insert(app, Art::Dropped);
-                Arc::make_mut(&mut host.art_sized).remove(&app);
+                if card {
+                    Arc::make_mut(&mut host.card_art.art).insert(app, Art::Dropped);
+                } else {
+                    Arc::make_mut(&mut host.art).insert(app, Art::Dropped);
+                    Arc::make_mut(&mut host.art_sized).remove(&app);
+                }
                 self.art_used.remove(&texture);
                 held -= bytes;
             }
@@ -660,6 +720,51 @@ pub(super) fn decode_image(bytes: &[u8]) -> Option<egui::ColorImage> {
         .ok()?;
     reader.limits(limits);
     reader.decode().ok().map(color_image)
+}
+
+/// The largest a card shows a game's wide art, in points, with some room for the focus to enlarge it.
+const CARD_POINTS: [f32; 2] = [240.0, 135.0];
+
+/// The middle of wide art in a card's shape, no larger than a window of `scale` pixels per point needs.
+pub(super) fn card_sized(image: egui::ColorImage, scale: f32) -> egui::ColorImage {
+    let [w, h] = image.size;
+    let aspect = CARD_POINTS[0] / CARD_POINTS[1];
+    let cut_w = ((h as f32 * aspect).round() as usize).clamp(1, w.max(1));
+    let cut_h = ((w as f32 / aspect).round() as usize).clamp(1, h.max(1));
+    if w == 0 || h == 0 {
+        return image;
+    }
+    let (left, top) = ((w - cut_w) / 2, (h - cut_h) / 2);
+    let rows = image.pixels.chunks_exact(w).skip(top).take(cut_h);
+    let pixels = rows.flat_map(|row| &row[left..left + cut_w]).copied();
+    let cut = egui::ColorImage::new([cut_w, cut_h], pixels.collect());
+    let [wide, high] = CARD_POINTS.map(|side| (side * scale).ceil().max(1.0) as usize);
+    if cut_w <= wide {
+        return cut;
+    }
+    shrunk(&cut, [wide, high]).unwrap_or(cut)
+}
+
+/// [`hero_event`], or the small copy for a card.
+fn wide_event(
+    card: Option<f32>,
+    id: u64,
+    app: i32,
+    version: String,
+    retry: bool,
+    image: Option<egui::ColorImage>,
+) -> Event {
+    let Some(scale) = card else {
+        return hero_event(id, app, version, retry, image);
+    };
+    Event::CardArt {
+        id,
+        app,
+        version,
+        scale,
+        retry,
+        image: image.map(|image| card_sized(image, scale)),
+    }
 }
 
 /// Wide art as it lands, None when nobody has any: sized for a screen, with the soft copy a stage puts behind it.
