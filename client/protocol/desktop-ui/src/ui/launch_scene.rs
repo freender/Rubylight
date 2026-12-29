@@ -673,10 +673,10 @@ impl FailurePage<'_> {
         }
     }
 
-    /// The page as a TV whose Home slides has it: the way on is round and in Play's place, the rest under it. The
+    /// The page as a TV whose Home slides has it: the way on is in Play's place, the rest under it. The
     /// remote and the controller have a key for the way back.
     fn show_whole(&self, ui: &mut Ui, picture: Picture, first: bool) -> Option<Remedy> {
-        use crate::ui::home::slides::{self, DIM, Name, PLAY_SIZE, Place, Round};
+        use crate::ui::home::slides::{self, DIM, Face, Name, PLAY_TILE, Place};
         ui.spacing_mut().item_spacing.y = 0.0;
         let ctx = ui.ctx().clone();
         let window = ctx.content_rect();
@@ -694,27 +694,25 @@ impl FailurePage<'_> {
         let name = Name::set(ui, failure_title(self.failure), Some(&status), &lines);
         // A long reason pushes the page down and stays whole.
         let place = Place::last(&ctx);
-        let play_over = PLAY_SIZE / 2.0 + slides::PLAY_OVER;
+        let play_over = PLAY_TILE.y / 2.0 + slides::PLAY_OVER;
         let least = safe_area::safe_area(&ctx).top + space::M + name.height;
         let foot = page.top() + (place.play - play_over).max(least);
         name.paint(ui, foot);
 
         let at = pos2(window.center().x, foot + play_over);
         let (label, icon, id) = self.answer();
-        let face = Round {
+        let face = Face {
             icon: icon.unwrap_or(match self.primary {
                 Remedy::Pair => Icon::Link,
                 _ => Icon::Back,
             }),
-            said: label,
-            tone: Tone::Primary,
+            label,
             working: false,
         };
-        let rect = Rect::from_center_size(at, Vec2::splat(PLAY_SIZE));
-        let main = slides::disc(ui, rect, Id::unique(id), face, true, true);
-        let end = front::word(ui, at, label);
-        self.focus_main(ui, &main, rect.with_max_y(end), first);
-        ui.add_space(end + space::M - ui.cursor().top());
+        let rect = Rect::from_center_size(at, PLAY_TILE);
+        let main = slides::play_tile(ui, rect, Id::unique(id), &face, true, true);
+        self.focus_main(ui, &main, rect, first);
+        ui.add_space(rect.bottom() + space::L - ui.cursor().top());
         let mut pressed = main.clicked().then_some(self.primary);
         if self.primary == Remedy::Retry || !detail.is_empty() || self.ended.is_some() {
             let opened = ui

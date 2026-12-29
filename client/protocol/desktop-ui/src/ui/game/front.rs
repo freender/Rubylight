@@ -1,13 +1,13 @@
 //! Prototype: a game's page on a TV whose Home slides. First its art over the whole window with the name, a
-//! round Play and a line of facts; Down slides up what else today's page has, Up and Back go back to Play.
+//! Play and a line of facts; Down slides up what else today's page has, Up and Back go back to Play.
 
 use nightjar_policy::game_info::cache::Facts;
 
 use super::*;
-use crate::ui::home::slides::{self, DIM, HERO, Lead, PLAY_AT, PLAY_OVER, PLAY_SIZE, WORD_GAP};
+use crate::ui::home::slides::{self, DIM, HERO, Lead, PLAY_AT, PLAY_OVER, PLAY_TILE};
 
-/// From the word under Play to the facts, beside each of them, and the least of that where many are long.
-const FACTS_OVER: f32 = 22.0;
+/// From Play to the facts, beside each of them, and the least of that where many are long.
+const FACTS_OVER: f32 = 60.0;
 const FACT_PAD: f32 = 22.0;
 const FACT_PAD_LEAST: f32 = 8.0;
 
@@ -108,7 +108,7 @@ impl Launcher {
         frame::unshade_hints(&ctx, shown);
         ui.scope(|ui| {
             ui.multiply_opacity(shown);
-            let foot = at.y - PLAY_SIZE / 2.0 - PLAY_OVER;
+            let foot = at.y - PLAY_TILE.y / 2.0 - PLAY_OVER;
             let title = slides::name_over(ui, &hero.title, lead, foot);
             if along <= 0.0 {
                 slides::Place {
@@ -119,8 +119,8 @@ impl Launcher {
             }
             ui.interact(title, Id::unique("game-title"), Sense::hover())
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &hero.title));
-            let word = at.y + PLAY_SIZE / 2.0 + WORD_GAP + t::TYPE_BODY_LINE;
-            facts_line(ui, facts, pos2(at.x, word + FACTS_OVER));
+            let foot = at.y + PLAY_TILE.y / 2.0;
+            facts_line(ui, facts, pos2(at.x, foot + FACTS_OVER));
             let end = second - safe_area::safe_area(&ctx).bottom;
             let more = Rect::from_center_size(
                 pos2(at.x, end - slides::MORE / 2.0),

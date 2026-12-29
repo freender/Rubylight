@@ -95,9 +95,10 @@ pub(in crate::ui) fn monitor_sheet(
 
 impl Launcher {
     /// Whether a game's menu offers to choose the monitor and play. On the game's own page the
-    /// button beside Play does.
+    /// button beside Play does, but for Showcase's, which has none.
     pub(super) fn offers_play_on(&self, host: &Host, game: GameTarget) -> bool {
-        if matches!(self.screen, Screen::Game { .. }) || self.monitors_for(host, game).is_empty() {
+        let has_button = matches!(self.screen, Screen::Game { .. }) && !self.game_slides();
+        if has_button || self.monitors_for(host, game).is_empty() {
             return false;
         }
         match (game, self.library_game(host, game)) {

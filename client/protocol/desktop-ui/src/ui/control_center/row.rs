@@ -337,10 +337,7 @@ pub fn row(ctx: &Context, state: &mut State, frame: &Frame<'_>, row: &Row<'_>) -
             row,
             shown,
         );
-        let look = Look {
-            font: plan.font,
-            filled: false,
-        };
+        let look = Look::bare(plan.font);
         for (at, rect) in &plan.left {
             press(ui, *rect, &row.left[*at], look, shown);
         }
@@ -586,8 +583,8 @@ pub fn question(
             ..Item::new("confirm", ask.icon, ask.yes)
         };
         let look = Look {
-            font: font_for(ui, &[&cancel, &go], cell),
             filled: true,
+            ..Look::bare(font_for(ui, &[&cancel, &go], cell))
         };
         if tile::tile(ui, back, item_id(cancel.id), &cancel, look).clicked() {
             answer = Some(Answer::No);
