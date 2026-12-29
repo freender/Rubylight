@@ -197,6 +197,15 @@ pub(super) static HIDDEN_GAMES: Kind = Kind {
     check: None,
 };
 
+pub(super) static STEAM_STARS_OFF: Kind = Kind {
+    name: "steam-favourites-off.json",
+    rule: GAMES,
+    tidy: None,
+    keep: None,
+    stored: None,
+    check: None,
+};
+
 pub(super) static RECENTS: Kind = Kind {
     name: "recent.json",
     rule: Rule::Entries {

@@ -399,6 +399,8 @@ pub struct Settings {
     pub home_card_size: CardSize,
     /// Home's View: Showcase's row of the player's games shows wide art, not covers.
     pub home_wide_cards: bool,
+    /// Home's View: in Showcase, Steam's own favourites count beside the ones starred here.
+    pub steam_favourites: bool,
     /// iPhone and iPad: the games show in the device's own search. Apple TV: the last played ones
     /// show on the Top Shelf (`nightjar_policy::games_outside`;
     /// Android's `checkbox_games_outside`). Without effect while a PIN lock is on.

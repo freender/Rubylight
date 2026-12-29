@@ -208,7 +208,7 @@ impl Launcher {
                     game_menu(
                         host,
                         game,
-                        &self.favourites,
+                        &self.stars(&[Source::of(host)]),
                         &self.hidden_games,
                         show_library,
                     )
@@ -443,6 +443,14 @@ impl Launcher {
                         s.home_card_size.label(),
                     ));
                 }
+                if layout == HomeLayout::Showcase {
+                    let on = if s.steam_favourites {
+                        en("On")
+                    } else {
+                        en("Off")
+                    };
+                    rows.push(MenuRow::choice(Icon::Star, en("Steam favourites"), on));
+                }
                 let (outcome, took) = popover(
                     ctx,
                     "home-view",
@@ -471,6 +479,7 @@ impl Launcher {
                             1 => s.home_group = next_of(&groups, group),
                             2 => s.home_sort = next_of(&sorts, sort),
                             3 => s.home_order = next_of(&HomeOrder::ALL, s.home_order),
+                            5 => s.steam_favourites = !s.steam_favourites,
                             _ => s.home_card_size = next_of(&CardSize::ALL, s.home_card_size),
                         }
                         commands.push(Command::SaveSettings);

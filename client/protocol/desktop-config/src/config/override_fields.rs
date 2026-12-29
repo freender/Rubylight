@@ -392,6 +392,7 @@ settings_fields!(
     bool home_artwork,
     bool games_outside,
     bool home_wide_cards,
+    bool steam_favourites,
     bool duo_rail_right,
     bool show_debug_settings,
     bool check_updates,

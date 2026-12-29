@@ -14,6 +14,7 @@ use super::files::{Files, Kind, LAST_WAIT, turn};
 use super::kinds::{
     COLOR_LUTS, CONTROLLERS, FAVOURITES, HDR_CALIBRATIONS, HIDDEN_GAMES, HOSTS, HOTKEYS,
     OSC_LANDSCAPE, OSC_PORTRAIT, PAD_SHORTCUTS, PROFILES, RECENTS, SETTINGS, SHORTCUTS,
+    STEAM_STARS_OFF,
 };
 use super::{HostRecord, Identity, Profile, Profiles, ScanUntrusted, Settings};
 use crate::notify_internet_enabled;
@@ -1412,6 +1413,15 @@ impl Store {
 
     pub fn save_favourites(&self, favourites: &[Favourite]) -> std::io::Result<()> {
         self.save(&FAVOURITES, &favourites)
+    }
+
+    /// Steam's favourites that are none on this device, like the favourites' file.
+    pub fn steam_stars_off(&self) -> Vec<Favourite> {
+        self.read_games(&STEAM_STARS_OFF)
+    }
+
+    pub fn save_steam_stars_off(&self, games: &[Favourite]) -> std::io::Result<()> {
+        self.save(&STEAM_STARS_OFF, &games)
     }
 
     /// The games hidden on this device, like the favourites' file; no other device reads it.

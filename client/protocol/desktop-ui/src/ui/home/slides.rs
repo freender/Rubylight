@@ -3,8 +3,11 @@
 //! slides up all games. Up and Back go the same way back.
 
 use super::*;
+use crate::config::Favourite;
 use crate::ui::stage::{self, Line};
 use egui::style::ScrollAnimation;
+use rubylight_native_api::library::Game;
+use std::borrow::Cow;
 
 /// How long one screen takes to slide to the other.
 const SLIDE_SECONDS: f32 = 0.45;
@@ -136,6 +139,50 @@ impl Launcher {
         self.home_layout() == HomeLayout::Showcase
     }
 
+    /// Whether Steam's favourites count here, beside the ones starred on this device.
+    fn takes_steam_stars(&self) -> bool {
+        self.showcase() && self.settings.steam_favourites
+    }
+
+    /// The favourites to show, never to save.
+    pub(in crate::ui) fn stars(&self, sources: &[Source<'_>]) -> Cow<'_, [Favourite]> {
+        if self.takes_steam_stars() {
+            console::with_steam(sources, &self.favourites, &self.steam_stars_off)
+        } else {
+            Cow::Borrowed(&self.favourites)
+        }
+    }
+
+    pub(in crate::ui) fn is_starred(&self, source: &Source<'_>, game: &Game) -> bool {
+        console::is_starred(source, game, &self.favourites)
+            || self.takes_steam_stars()
+                && console::in_steam(source, game)
+                && !console::is_starred(source, game, &self.steam_stars_off)
+    }
+
+    /// Stars a game or takes its star, as [`Command::ToggleFavourite`] asks.
+    pub fn toggle_star(&mut self, star: Favourite, hosts: &[Host]) {
+        let in_steam = self.takes_steam_stars()
+            && hosts
+                .iter()
+                .filter(|host| host.record.unique_id == star.host)
+                .any(|host| {
+                    let source = Source::of(host);
+                    let mut games = source.library.iter().flat_map(|library| &library.games);
+                    games.any(|game| {
+                        console::in_steam(&source, game)
+                            && console::favourite_of(&source, game)
+                                .is_some_and(|of| of.same_game(&star))
+                    })
+                });
+        nightjar_policy::console::steam_stars::toggle(
+            &mut self.favourites,
+            &mut self.steam_stars_off,
+            star,
+            in_steam,
+        );
+    }
+
     /// Whether Home is on the screen as Showcase, with its View in the bar.
     pub(in crate::ui) fn showcase_shows(&self) -> bool {
         self.showcase()
@@ -164,6 +211,17 @@ impl Launcher {
     pub(in crate::ui) fn bar_shown(&self, ctx: &egui::Context) -> f32 {
         let up = self.bar_up || !self.bar_waits();
         spring::glide(ctx, Id::unique("bar-shown"), f32::from(u8::from(up)))
+    }
+
+    /// How much of the bar's logo shows: whole on the first screen, elsewhere as much as of the bar.
+    pub(in crate::ui) fn logo_shown(&self, ctx: &egui::Context) -> f32 {
+        let slide = if self.screen == Screen::Home {
+            self.slides_row
+        } else {
+            ctx.content_rect().height()
+        };
+        let first = 1.0 - (self.page_scrolled / slide.max(1.0)).clamp(0.0, 1.0);
+        self.bar_shown(ctx).max(first)
     }
 
     /// The way between the bar and the buttons under it. Up goes to the current destination, for the bar is
@@ -320,18 +378,23 @@ impl Launcher {
                 .or_else(|| mine.first().map(|item| item.key.clone()));
         }
 
-        let first_game = mine.first().map(|item| item.key.clone());
+        // Down from the first screen goes to the game it shows.
+        let shown = game_key(data, hero.host, hero.app);
+        let below = mine.iter().find(|item| item.game == shown);
+        let below = below.or(mine.first()).map(|item| item.key.clone());
         let on_note = self.on_note();
         let note = self.note_key(view).filter(|_| noted);
         self.bar_moves(ui);
         if on(&before, HERO) && self.slides_go(ui, Key::ArrowDown) {
-            self.restore_key = note.map(str::to_owned).or(first_game);
+            self.restore_key = note.map(str::to_owned).or(below);
         } else if on_note && self.leaves_card && self.slides_go(ui, Key::ArrowDown) {
-            self.restore_key = first_game;
+            self.restore_key = below;
         } else if on_note && self.slides_go(ui, Key::ArrowUp) {
             self.slides_buttons();
         } else if on(&before, MINE) && self.slides_go(ui, Key::ArrowUp) {
-            self.slides_home();
+            // Play is for the game the row was left from.
+            self.follow.turn();
+            self.slides_buttons();
         }
 
         let foot = window.top() + name_foot - raised * (1.0 - to_row) - past_row;
@@ -356,12 +419,8 @@ impl Launcher {
             let shown = 1.0 - to_row;
             self.slide_actions(ui, view, sources, hero, problem, at, shown, down, commands)
         };
-        if on(&self.focused_key, HERO) {
-            // The first screen is about the game to go on with, whichever the row was left from.
-            self.follow = Follow::default();
-            if self.focused_key != before {
-                slide(ui, top);
-            }
+        if on(&self.focused_key, HERO) && self.focused_key != before {
+            slide(ui, top);
         }
 
         ui.add_space(top + peeks - ui.cursor().top());
@@ -406,11 +465,8 @@ impl Launcher {
             }
             self.draw_notes(ui, view, top + notes_top, 1.0 - to_row, commands);
         }
-        if self.on_note() {
-            self.follow = Follow::default();
-            if self.focused_key != before || self.slides_settles {
-                slide(ui, top);
-            }
+        if self.on_note() && (self.focused_key != before || self.slides_settles) {
+            slide(ui, top);
         }
     }
 
@@ -607,7 +663,7 @@ impl Launcher {
         self.slides_order = order;
     }
 
-    /// To the first screen, with its game.
+    /// To the first screen, with the game to go on with.
     fn slides_home(&mut self) {
         self.follow = Follow::default();
         self.slides_buttons();
@@ -734,7 +790,7 @@ impl Launcher {
             }
 
             let star = console::favourite_of(source, game);
-            let starred = console::is_starred(source, game, &self.favourites);
+            let starred = self.is_starred(source, game);
             let does = if starred {
                 en("Remove from favourites")
             } else {

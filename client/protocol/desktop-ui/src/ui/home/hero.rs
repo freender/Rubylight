@@ -15,6 +15,15 @@ pub(in crate::ui) struct Follow {
     pub shown: Option<Hero>,
 }
 
+impl Follow {
+    /// Turns to what has the focus at once, for a focus that leaves it.
+    pub fn turn(&mut self) {
+        if let Some((game, _)) = self.next.take() {
+            self.shown = Some(game);
+        }
+    }
+}
+
 /// What is known of a game beyond its name.
 pub(in crate::ui) struct Known {
     pub store: String,

@@ -367,8 +367,11 @@ impl Launcher {
     /// How far the bar is up with the page. It keeps its place over the page's first row wherever that is, so
     /// Up never finds it before a row in between.
     fn bar_slid(&self, ctx: &egui::Context) -> f32 {
-        let hidden = (1.0 - self.bar_shown(ctx)) * frame::bar_end(ctx);
-        hidden + self.bar_scrolled(ctx)
+        self.bar_hidden(ctx) + self.bar_scrolled(ctx)
+    }
+
+    fn bar_hidden(&self, ctx: &egui::Context) -> f32 {
+        (1.0 - self.bar_shown(ctx)) * frame::bar_end(ctx)
     }
 
     fn bar_scrolled(&self, ctx: &egui::Context) -> f32 {
@@ -504,7 +507,10 @@ impl Launcher {
         let mut x = bar.left();
         let at = Rect::from_center_size(pos2(x + mark / 2.0, bar.center().y), Vec2::splat(mark));
         let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        ui.painter().image(logo, at, uv, Color32::WHITE);
+        // The mark stays on a first screen while the bar comes and goes.
+        let still = at.translate(vec2(0.0, self.bar_hidden(ui.ctx())));
+        let ink = Color32::WHITE.gamma_multiply(self.logo_shown(ui.ctx()));
+        ui.painter().image(logo, still, uv, ink);
         x += mark;
         if fit.name {
             let ink = *ON_SURFACE;

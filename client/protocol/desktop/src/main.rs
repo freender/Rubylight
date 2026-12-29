@@ -1185,6 +1185,7 @@ fn init_app_inner(
     launcher.launch_monitors = true;
     launcher.client_commands = nightjar_desktop_media::client_commands::offered();
     launcher.favourites = store.favourites();
+    launcher.steam_stars_off = store.steam_stars_off();
     launcher.hidden_games = store.hidden_games();
     launcher.system_languages = sdl::preferred_languages();
     startup::configure_display_tearing(window, renderer, &mut launcher, display);

@@ -212,6 +212,8 @@ pub struct Launcher {
     pub recents: Vec<crate::config::Recent>,
     /// Starred games, newest star first.
     pub favourites: Vec<crate::config::Favourite>,
+    /// Steam's favourites that lost their star on this device (steam-favourites-off.json).
+    pub steam_stars_off: Vec<crate::config::Favourite>,
     /// The game chosen for "Startup screen".
     pub open_game: Option<crate::config::OpenGame>,
     /// Whether Nightjar starts at sign-in; None hides the row (no way to set it here).
@@ -550,6 +552,7 @@ impl Launcher {
             pad_shortcuts: None,
             recents: Vec::new(),
             favourites: Vec::new(),
+            steam_stars_off: Vec::new(),
             open_game: None,
             sign_in: None,
             game_shortcuts: false,

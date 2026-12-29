@@ -1413,12 +1413,19 @@ fn slides_down_and_back(wide: bool) {
 
     assert_eq!(go(&mut f, Key::ArrowUp), left);
     assert_eq!(f.l.page_scrolled, row);
+    let chosen = f.l.hero.clone();
+    assert_ne!(chosen.as_ref(), Some(&last_played));
     assert_eq!(go(&mut f, Key::ArrowUp), play);
     assert_eq!(f.l.page_scrolled, 0.0);
+    assert_eq!(f.l.hero, chosen, "Play is for the game Up came from");
+    shoot_page(&mut f, &shot("home-3"));
+    assert_eq!(go(&mut f, Key::ArrowDown), left);
+    // Back goes to the game to go on with.
+    assert_eq!(go(&mut f, Key::Escape), play);
     assert_eq!(f.l.hero.as_ref(), Some(&last_played));
+    assert_eq!(go(&mut f, Key::ArrowDown), first);
 
     // Back from all games takes the same two steps, and only then leaves.
-    go(&mut f, Key::ArrowDown);
     go(&mut f, Key::ArrowDown);
     assert!(!f.l.on_first_page());
     assert!(go(&mut f, Key::Escape).starts_with("mine:"));
@@ -1477,7 +1484,7 @@ fn press_star(f: &mut Frames, key: Key) {
     let stars: Vec<_> = stars.collect();
     assert_eq!(stars.len(), 1, "{key:?}");
     for star in stars {
-        crate::config::toggle_favourite(&mut f.l.favourites, star);
+        f.l.toggle_star(star, &f.hosts.list);
     }
     settled(f);
 }
@@ -2648,4 +2655,198 @@ fn the_bar_stays_on_pages_beside_showcase() {
 fn showcases_play_stays_when_the_cards_change() {
     let at = |wide| rect_of(&sliding_home(wide), Id::unique("hero-play"));
     assert_eq!(at(true), at(false));
+}
+
+/// Puts what stands at `n` of the row in Steam's favourites, as its PC says it. Its name in the row.
+fn steam_favourite(f: &mut Frames, n: usize) -> String {
+    let key = f.l.slides_order[n].clone();
+    let sources: Vec<_> = f.hosts.list.iter().map(console::Source::of).collect();
+    let library = f.l.library.get(&sources, &[]);
+    let entry = library
+        .shown()
+        .iter()
+        .find(|e| key == format!("mine:{}", e.key));
+    let (host, app) = entry.map(|e| (e.best().host, e.best().app_id)).expect("it");
+    let pc = f.hosts.list.iter_mut().find(|h| h.id == host);
+    let pc = pc.expect("a PC");
+    let games = &pc.library().expect("games").games;
+    let id = games.iter().find(|g| g.app_id == app).map(|g| &g.install_id);
+    let id = id.expect("the game").clone();
+    let names = vec!["Co-op".to_owned(), "Favorites".to_owned()];
+    Arc::make_mut(&mut pc.native.collections).insert(id, names);
+    settled(f);
+    key
+}
+
+fn no_steam_favourites(f: &mut Frames) {
+    for host in &mut f.hosts.list {
+        host.native.collections = Arc::default();
+    }
+    settled(f);
+}
+
+/// Steam's favourites follow the last played game like the ones starred here, come and go as the PC says, and
+/// are never in the list this device keeps.
+#[test]
+fn steams_favourites_stand_with_the_starred_games() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowDown);
+    let plain = f.l.slides_order.clone();
+    let steam = steam_favourite(&mut f, 4);
+    assert_eq!(f.l.slides_order[..2], [plain[0].clone(), steam.clone()]);
+    assert!(f.l.favourites.is_empty() && f.l.steam_stars_off.is_empty());
+    shoot_page(&mut f, "steam-favourite");
+
+    // The PC cannot read them for a while.
+    no_steam_favourites(&mut f);
+    assert_eq!(f.l.slides_order, plain);
+    steam_favourite(&mut f, 4);
+    assert_eq!(f.l.slides_order[1], steam);
+
+    // The switch.
+    f.l.settings.steam_favourites = false;
+    settled(&mut f);
+    assert_eq!(f.l.slides_order, plain);
+}
+
+/// Taking the star off one of Steam's is for this device, and lasts. A star brings it back.
+#[test]
+fn a_steam_favourite_loses_its_star_here_only() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowDown);
+    let plain = f.l.slides_order.clone();
+    let steam = steam_favourite(&mut f, 4);
+    while f.l.focused_key.as_deref() != Some(&steam) {
+        go(&mut f, Key::ArrowRight);
+        if f.l.focused_key.as_deref() == plain.last().map(String::as_str) {
+            break;
+        }
+    }
+    holds_focus(&f, &steam);
+    let said = f.hosts.list[0].native.collections.clone();
+    press_star(&mut f, Key::Delete);
+    assert_eq!(f.l.slides_order, plain);
+    holds_focus(&f, &steam);
+    assert!(f.l.favourites.is_empty());
+    assert_eq!(f.l.steam_stars_off.len(), 1);
+    assert_eq!(f.hosts.list[0].native.collections, said);
+
+    star_from_menu(&mut f);
+    assert_eq!(f.l.slides_order[1], steam);
+    assert!(f.l.favourites.is_empty() && f.l.steam_stars_off.is_empty());
+
+    // With the switch off a star is this device's own, as ever.
+    f.l.settings.steam_favourites = false;
+    settled(&mut f);
+    star_from_menu(&mut f);
+    assert_eq!(f.l.favourites.len(), 1);
+    assert!(f.l.steam_stars_off.is_empty());
+    assert_eq!(f.l.slides_order[1], steam);
+}
+
+/// Every other layout and device has the favourites starred on it, and no more.
+#[test]
+fn only_showcase_takes_steams_favourites() {
+    let mut f = sliding_home(true);
+    steam_favourite(&mut f, 4);
+    let stars = |f: &Frames| {
+        let sources: Vec<_> = f.hosts.list.iter().map(console::Source::of).collect();
+        f.l.stars(&sources).len()
+    };
+    assert_eq!(stars(&f), 1);
+    f.l.apple_tv = false;
+    assert_eq!(stars(&f), 0);
+    f.l.apple_tv = true;
+    for layout in crate::config::HomeLayout::offered(false) {
+        f.l.settings.home_layout = *layout;
+        assert_eq!(stars(&f), 0, "{layout:?}");
+    }
+}
+
+#[test]
+fn showcases_view_switches_steams_favourites() {
+    let mut f = sliding_home(true);
+    f.l.restore_key = Some("top-view".into());
+    settled(&mut f);
+    f.press(Key::Enter);
+    settled(&mut f);
+    shoot_page(&mut f, "steam-favourites-view");
+    let commands = choose(&mut f, "Steam favourites");
+    assert!(commands.iter().any(|c| matches!(c, Command::SaveSettings)));
+    assert!(!f.l.settings.steam_favourites);
+    choose(&mut f, "Card size");
+    assert!(!f.l.settings.steam_favourites);
+}
+
+/// Up from a game starts that one, also before the art has turned to it.
+#[test]
+fn up_from_a_game_of_the_row_plays_that_one() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowDown);
+    let last_played = f.l.hero.clone();
+    f.press(Key::ArrowRight);
+    f.press(Key::ArrowUp);
+    settled(&mut f);
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+    let chosen = f.l.hero.clone().expect("a game");
+    assert_ne!(Some(&chosen), last_played.as_ref());
+    assert!(shows(&f, &chosen.title));
+    // The bar and its way back leave it there.
+    go(&mut f, Key::ArrowUp);
+    go(&mut f, Key::ArrowDown);
+    assert_eq!(f.l.hero.as_ref(), Some(&chosen));
+    f.press(Key::ArrowLeft);
+    settled(&mut f);
+    let commands = f.press(Key::Enter);
+    assert!(commands.iter().any(
+        |c| matches!(c, Command::ToggleFavourite(star) if star.app_id == chosen.app)
+    ));
+}
+
+/// Nightjar's mark is at the top left of the first screen without the bar, and at the same place with it.
+#[test]
+fn the_logo_stays_while_the_bar_comes_and_goes() {
+    let mut f = sliding_home(true);
+    let mark = |f: &Frames| {
+        let logo = f.l.logo.as_ref().expect("the logo").id();
+        f.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(r) => (r.brush.as_ref()?.fill_texture_id == logo
+                && r.fill != egui::Color32::TRANSPARENT)
+                .then_some(r.rect),
+            egui::Shape::Mesh(m) => (m.texture_id == logo
+                && m.vertices.iter().any(|v| v.color.a() > 0))
+                .then(|| m.calc_bounds()),
+            _ => None,
+        })
+    };
+    let alone = mark(&f).expect("the logo");
+    assert!(alone.top() > 0.0 && alone.right() < f.size.x / 4.0);
+    go(&mut f, Key::ArrowUp);
+    assert_eq!(mark(&f), Some(alone));
+    go(&mut f, Key::ArrowDown);
+    go(&mut f, Key::ArrowDown);
+    assert_eq!(mark(&f), None, "the row has the screen for itself");
+}
+
+/// Play for another game than the one that runs asks before that one is quit.
+#[test]
+fn play_on_home_asks_before_it_quits_another_game() {
+    let mut f = sliding_home(true);
+    let runs = f.l.hero.clone().expect("a game");
+    let pc = f.hosts.list.iter_mut().find(|h| h.id == runs.host);
+    let pc = pc.expect("its PC");
+    pc.info = Some(answer(true, runs.app as i32));
+    assert!(!pc.confirms_replacement(), "this device asks");
+    settled(&mut f);
+    go(&mut f, Key::ArrowDown);
+    go(&mut f, Key::ArrowRight);
+    assert_eq!(go(&mut f, Key::ArrowUp), "hero-play");
+    let chosen = f.l.hero.clone().expect("a game");
+    assert!(chosen.host == runs.host && chosen.app != runs.app);
+    let commands = f.press(Key::Enter);
+    assert!(!commands.iter().any(|c| matches!(c, Command::Launch { .. })));
+    assert!(matches!(
+        &f.l.dialog,
+        Dialog::ConfirmQuit { start: Some((_, title)), .. } if *title == chosen.title
+    ));
 }

@@ -45,7 +45,7 @@ impl HomeData {
         let slices = launcher.library.home_slices(
             sources,
             &launcher.recents,
-            &launcher.favourites,
+            &launcher.stars(sources),
             &launcher.hidden_games,
             RECENTS,
         );

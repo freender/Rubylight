@@ -7,6 +7,7 @@ pub mod hidden;
 pub mod merge;
 pub mod pictures;
 pub mod projections;
+pub mod steam_stars;
 pub mod update;
 
 #[cfg(test)]

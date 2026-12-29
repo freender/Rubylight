@@ -186,6 +186,18 @@ pub fn is_starred(source: &Source<'_>, game: &Game, favourites: &[Favourite]) ->
     policy::is_starred(&source.as_policy(), game, favourites)
 }
 
+pub fn in_steam(source: &Source<'_>, game: &Game) -> bool {
+    policy::steam_stars::in_steam(&source.as_policy(), game)
+}
+
+pub fn with_steam<'a>(
+    sources: &[Source<'_>],
+    stars: &'a [Favourite],
+    off: &[Favourite],
+) -> std::borrow::Cow<'a, [Favourite]> {
+    policy::steam_stars::with_steam(&to_policy(sources), stars, off)
+}
+
 pub fn favourite_of(source: &Source<'_>, game: &Game) -> Option<Favourite> {
     policy::favourite_of(&source.as_policy(), game)
 }

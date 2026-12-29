@@ -14,9 +14,9 @@ Under **Settings › Mouse & keyboard**, turn off **Auto-open keyboard for text 
 
 ### Showcase
 
-Home has a layout of its own on Apple TV. Choose **View › Layout › Showcase**, with **View** at the first library row. It opens on the game to go on with. Down leads to **Your games**: the last played one, your favourites, then other recent games. Down again leads to **All games**. Up and Back go the same way back.
+Home has a layout of its own on Apple TV. Choose **View › Layout › Showcase**, with **View** at the first library row. It opens on the game to go on with. Down leads to **Your games**: the last played one, your favourites, then other recent games. Down again leads to **All games**. Up and Back go the same way back. Up from one of **Your games** leads to **Play** for that game, Back to the game to go on with.
 
-The bar is hidden in Showcase. Up from **Play** brings it, Down or Back hides it again. **View** is in it, left of **Search**. **Your games** there switches the row between wide cards and covers. **Sort by**, **Order** and **Card size** apply to all games. Choose another **Layout** to leave Showcase.
+The bar is hidden in Showcase. Up from **Play** brings it, Down or Back hides it again. **View** is in it, left of **Search**. **Your games** there switches the row between wide cards and covers. **Steam favourites** counts the games in Steam’s Favorites as favourites too. Taking the star off one here leaves Steam’s list as it is. **Sort by**, **Order** and **Card size** apply to all games. Choose another **Layout** to leave Showcase.
 
 ### Siri Remote as a mouse
 
