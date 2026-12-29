@@ -1693,7 +1693,7 @@ fn a_menu_over_a_sliding_homes_buttons_keeps_the_arrow_keys() {
     assert_eq!(go(&mut f, Key::Escape), "hero-options");
 }
 
-/// The day it was last played, and the monitors of a PC with two beside Options.
+/// The day it was last played, and the monitors of a PC with two beside the star.
 #[test]
 fn a_sliding_homes_game_page_has_the_monitors_and_the_day() {
     let mut f = sliding_home(true);
@@ -1711,8 +1711,8 @@ fn a_sliding_homes_game_page_has_the_monitors_and_the_day() {
         "{:?}",
         f.drawn
     );
-    go(&mut f, Key::ArrowRight);
-    assert_eq!(go(&mut f, Key::ArrowRight), "hero-monitor");
+    assert_eq!(go(&mut f, Key::ArrowLeft), "hero-star");
+    assert_eq!(go(&mut f, Key::ArrowLeft), "hero-monitor");
     shoot_page(&mut f, "page-monitor");
     go(&mut f, Key::Enter);
     assert!(matches!(f.l.dialog, Dialog::MonitorMenu { .. }));
@@ -2489,7 +2489,10 @@ fn asks_to_pair(f: &mut Frames) {
     use crate::ui::tests::harness::{approving_frames, tv_request};
     let native = &mut f.hosts.list[0].native;
     native.pairing_requests = vec![tv_request("a1")];
-    native.capabilities = approving_frames(true).hosts.list[0].native.capabilities.clone();
+    native.capabilities = approving_frames(true).hosts.list[0]
+        .native
+        .capabilities
+        .clone();
     assert!(!f.hosts.list[0].waiting_to_pair().is_empty());
 }
 
@@ -2670,7 +2673,10 @@ fn steam_favourite(f: &mut Frames, n: usize) -> String {
     let pc = f.hosts.list.iter_mut().find(|h| h.id == host);
     let pc = pc.expect("a PC");
     let games = &pc.library().expect("games").games;
-    let id = games.iter().find(|g| g.app_id == app).map(|g| &g.install_id);
+    let id = games
+        .iter()
+        .find(|g| g.app_id == app)
+        .map(|g| &g.install_id);
     let id = id.expect("the game").clone();
     let names = vec!["Co-op".to_owned(), "Favorites".to_owned()];
     Arc::make_mut(&mut pc.native.collections).insert(id, names);
@@ -2798,9 +2804,11 @@ fn up_from_a_game_of_the_row_plays_that_one() {
     f.press(Key::ArrowLeft);
     settled(&mut f);
     let commands = f.press(Key::Enter);
-    assert!(commands.iter().any(
-        |c| matches!(c, Command::ToggleFavourite(star) if star.app_id == chosen.app)
-    ));
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::ToggleFavourite(star) if star.app_id == chosen.app))
+    );
 }
 
 /// Nightjar's mark is at the top left of the first screen without the bar, and at the same place with it.
@@ -2815,7 +2823,7 @@ fn the_logo_stays_while_the_bar_comes_and_goes() {
                 .then_some(r.rect),
             egui::Shape::Mesh(m) => (m.texture_id == logo
                 && m.vertices.iter().any(|v| v.color.a() > 0))
-                .then(|| m.calc_bounds()),
+            .then(|| m.calc_bounds()),
             _ => None,
         })
     };
@@ -2849,4 +2857,61 @@ fn play_on_home_asks_before_it_quits_another_game() {
         &f.l.dialog,
         Dialog::ConfirmQuit { start: Some((_, title)), .. } if *title == chosen.title
     ));
+}
+
+/// Quit game is on the page of the game that runs, asks first, and leaves the focus to Play when it goes.
+#[test]
+fn quit_game_beside_play_asks_first() {
+    let mut f = sliding_home(true);
+    let there = |f: &Frames| f.ctx.read_response(Id::unique("hero-quit")).is_some();
+    assert!(!there(&f), "not on Home");
+    let host = f.hosts.list[0].id;
+    let app = HERO_APP as u32;
+    f.l.open(Screen::Game { host, app });
+    settled(&mut f);
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+    assert_eq!(go(&mut f, Key::ArrowRight), "hero-options");
+    assert_eq!(go(&mut f, Key::ArrowRight), "hero-quit");
+    assert!(shows(&f, "Quit game"));
+    shoot_page(&mut f, "page-quit");
+    let commands = f.press(Key::Enter);
+    settled(&mut f);
+    // The page may still ask for the game's facts.
+    let ends = |c: &Command| {
+        matches!(
+            c,
+            Command::QuitApp { .. }
+                | Command::CloseGame(_)
+                | Command::ControlAction { .. }
+                | Command::QuitAndLaunch { .. }
+        )
+    };
+    assert!(!commands.iter().any(ends), "nothing before the answer");
+    assert!(matches!(
+        f.l.dialog,
+        Dialog::ConfirmQuit { start: None, .. } | Dialog::ConfirmClose { .. }
+    ));
+    shoot_page(&mut f, "page-quit-asks");
+    assert_eq!(go(&mut f, Key::Escape), "hero-quit");
+    assert!(matches!(f.l.dialog, Dialog::None));
+
+    // Yes quits it, and there is nothing to quit any more.
+    f.press(Key::Enter);
+    settled(&mut f);
+    let commands = choose(&mut f, "Quit game");
+    assert!(commands.iter().any(ends));
+    f.hosts.list[0].native.acting = true;
+    settled(&mut f);
+    assert!(!there(&f));
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+    f.hosts.list[0].native.acting = false;
+
+    let library = f.hosts.list[0].library().expect("games");
+    let other = library.games.iter().find(|game| game.app_id != app);
+    let other = other.expect("another game").app_id;
+    f.l.go(Screen::Home);
+    settled(&mut f);
+    f.l.open(Screen::Game { host, app: other });
+    settled(&mut f);
+    assert!(!there(&f), "it does not run");
 }

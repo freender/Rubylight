@@ -26,6 +26,8 @@ const GAME: &str = "all:game:";
 pub(in crate::ui) const HERO: &str = "hero-";
 const PLAY: &str = "hero-play";
 const OPTIONS: &str = "hero-options";
+const MONITOR: &str = "hero-monitor";
+pub(in crate::ui) const QUIT: &str = "hero-quit";
 /// Play, the buttons beside it, the air between them, and from Play's foot to the word under it.
 pub(in crate::ui) const PLAY_SIZE: f32 = 88.0;
 const SIDE_SIZE: f32 = 48.0;
@@ -716,9 +718,9 @@ impl Launcher {
     }
 
     /// Favourite, Play or Resume and Options, round and side by side with Play's middle `at`, and the word of
-    /// the one in focus under it. A game's page also has the monitor it starts on there, where that is a choice.
-    /// They are there as far as `shown` says, and take the focus only while what is `down` the page has not got
-    /// it. False where the game is gone.
+    /// the one in focus under it. A game's page also has the monitor it starts on there, where that is a choice,
+    /// and Quit game while it runs. They are there as far as `shown` says, and take the focus only while what is
+    /// `down` the page has not got it. False where the game is gone.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::ui) fn slide_actions(
         &mut self,
@@ -750,7 +752,7 @@ impl Launcher {
         self.slides_play = main.enabled;
         let wanted = |key: &Option<String>| key.as_deref().is_some_and(|k| k.starts_with(HERO));
         // The focus is on Play a frame before its key says so.
-        let ids = [PLAY, "hero-star", OPTIONS, "hero-monitor", "hero-retry"];
+        let ids = [PLAY, "hero-star", OPTIONS, MONITOR, "hero-retry", QUIT];
         let has_focus = ids
             .iter()
             .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
@@ -758,6 +760,7 @@ impl Launcher {
         if !live && shown <= 0.0 {
             return true;
         }
+        let (mut has_monitor, mut has_quit) = (false, false);
         ui.scope(|ui| {
             ui.multiply_opacity(shown);
             let side = |n: f32| {
@@ -824,23 +827,24 @@ impl Launcher {
                 self.open_menu(menu(), anchor, OPTIONS.into());
             }
 
-            let mut next = 2.0;
+            let on_page = matches!(self.screen, Screen::Game { .. });
             let target = GameTarget::Library {
                 app: game.app_id,
                 favourite: false,
             };
-            let monitors = if state.can_play && matches!(self.screen, Screen::Game { .. }) {
+            let monitors = if state.can_play && on_page {
                 self.monitors_for(host, target)
             } else {
                 &[]
             };
-            if !monitors.is_empty() {
+            has_monitor = !monitors.is_empty();
+            if has_monitor {
                 let picked = host.record.launch_monitor.as_deref();
                 let pill = crate::ui::game::monitor::pill(ui, monitors, picked);
-                let rect = side(next);
+                let rect = side(-2.0);
                 let face = Round::quiet(Icon::Monitor, &pill.said);
-                let button = disc(ui, rect, Id::unique("hero-monitor"), face, true, live);
-                self.focus_item(&button, "hero-monitor", false);
+                let button = disc(ui, rect, Id::unique(MONITOR), face, true, live);
+                self.focus_item(&button, MONITOR, false);
                 if button.has_focus() {
                     said = (rect.center().x, trf("Monitor: {}", &[&pill.words]));
                 }
@@ -850,7 +854,27 @@ impl Launcher {
                         game: target,
                         play: false,
                     };
-                    self.open_menu(menu, Anchor::Under(rect), "hero-monitor".into());
+                    self.open_menu(menu, Anchor::Under(rect), MONITOR.into());
+                }
+            }
+
+            let mut next = 2.0;
+            let asks = on_page.then(|| self.end_game_prompt(host, target));
+            if let Some(asks) = asks.flatten() {
+                has_quit = true;
+                let face = Round {
+                    tone: Tone::Danger,
+                    ..Round::quiet(Icon::Power, tr("Quit game"))
+                };
+                let button = disc(ui, side(next), Id::unique(QUIT), face, true, live);
+                self.focus_item(&button, QUIT, false);
+                if button.has_focus() {
+                    said = (side(next).center().x, tr("Quit game").to_owned());
+                }
+                if button.clicked() {
+                    self.focused_key = Some(QUIT.into());
+                    self.dialog = asks;
+                    self.focus_dialog = true;
                 }
                 next += 1.0;
             }
@@ -874,6 +898,19 @@ impl Launcher {
             ui.painter()
                 .text(word, egui::Align2::CENTER_TOP, words, font, *ON_SURFACE);
         });
+        // A game that was quit takes its button along: the focus goes to Play.
+        let gone = |key: &Option<String>| match key.as_deref() {
+            Some(QUIT) => !has_quit,
+            Some(MONITOR) => !has_monitor,
+            _ => false,
+        };
+        let lost = match &self.restore_key {
+            None => gone(&self.focused_key),
+            wanted => gone(wanted),
+        };
+        if lost && matches!(self.dialog, Dialog::None) {
+            self.slides_buttons();
+        }
         true
     }
 }
@@ -923,17 +960,22 @@ pub(in crate::ui) fn paint_disc(ui: &Ui, rect: Rect, face: &Round<'_>, enabled: 
     let ctx = ui.ctx();
     let main = face.tone == Tone::Primary && enabled;
     let r = rect.width() / 2.0;
+    let danger = face.tone == Tone::Danger && enabled;
     let mut shapes = Vec::new();
-    let fill = if main {
-        *crate::theme::MOON
+    if danger {
+        face.tone.paint(&mut shapes, ctx, rect, r);
     } else {
-        *SURFACE_HIGH
-    };
-    crate::ui::glass::solid(&mut shapes, ctx, rect, r, fill);
+        let fill = if main {
+            *crate::theme::MOON
+        } else {
+            *SURFACE_HIGH
+        };
+        crate::ui::glass::solid(&mut shapes, ctx, rect, r, fill);
+    }
     let ink = match (enabled, main) {
         (false, _) => *OUTLINE,
         (true, true) => Tone::Primary.ink(false),
-        (true, false) => *ON_SURFACE,
+        (true, false) => face.tone.ink(false),
     };
     let glyph = Rect::from_center_size(rect.center(), Vec2::splat((rect.width() * 0.46).round()));
     if face.working {
