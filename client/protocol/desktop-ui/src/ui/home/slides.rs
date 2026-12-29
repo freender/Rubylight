@@ -71,7 +71,7 @@ impl Launcher {
         let entries = data.library.shown();
         let mine = my_games(data);
         let caption = Caption::for_row(mine.iter().map(|item| item.badge));
-        let width = self.shelf_cover(&ctx);
+        let width = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
         let size = vec2(width, cover_height(width) + caption.height());
         let row_top = top + frame::page_rect(&ctx).height() - ROW_FOOT - size.y;
 

@@ -1336,6 +1336,7 @@ fn a_tvs_home_slides_between_its_row_and_all_games() {
     (0..4).for_each(|_| rest(&mut f));
     let left = key(&f);
     assert_eq!(f.l.page_scrolled, 0.0);
+    let in_row = rect_of(&f, focused(&f).expect("a focus")).width();
     shoot_page(&mut f, "slides-2");
     f.frame(tap_key(Key::ArrowDown).to_vec());
     for n in 0..40 {
@@ -1347,6 +1348,8 @@ fn a_tvs_home_slides_between_its_row_and_all_games() {
     }
     (0..4).for_each(|_| rest(&mut f));
     assert!(key(&f).starts_with("all:game:"), "{}", key(&f));
+    let width = |f: &Frames| rect_of(f, focused(f).expect("a focus")).width();
+    assert!((width(&f) - in_row).abs() < 1.0, "{in_row} in the row");
     assert!(
         (f.l.page_scrolled - f.size.y).abs() < 1.0,
         "{}",
