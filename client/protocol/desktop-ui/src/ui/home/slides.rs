@@ -29,6 +29,8 @@ const SIDE_SIZE: f32 = 48.0;
 const SIDE_GAP: f32 = 28.0;
 pub(in crate::ui) const PLAY_OVER: f32 = 16.0;
 pub(in crate::ui) const WORD_GAP: f32 = 10.0;
+/// Where Play's middle stands on a game's page, as a share of the window's height.
+pub(in crate::ui) const PLAY_AT: f32 = 0.648;
 /// The room from the name to the row's heading that Play and its word take on the first screen.
 const PLAY_ROOM: f32 = PLAY_OVER + PLAY_SIZE + WORD_GAP + 34.0;
 /// How many wide cards stand side by side.
@@ -68,12 +70,42 @@ pub(in crate::ui) fn art(ui: &mut Ui, game: Id, picture: Picture, ground: f32, v
     };
     let ground = ctx.animate_value_with_time(id.with("ground"), ground, seconds);
     let veil = ctx.animate_value_with_time(id.with("veil"), veil, seconds);
+    let from = transition::Mark::here(ui);
     transition::standing(ui, |ui| {
         let window = ctx.content_rect();
         stage::backdrop_whole(ui, id, game, picture, window, ground);
         let ink = frame::canvas(&ctx).gamma_multiply(veil);
         ui.painter().rect_filled(window, 0.0, ink);
     });
+    transition::stands(&ctx, from.to_here(ui));
+}
+
+/// Where the name ends and the middle of Play is, from the window's top. A start leaves both where they were.
+#[derive(Clone, Copy)]
+pub(in crate::ui) struct Place {
+    pub name: f32,
+    pub play: f32,
+}
+
+impl Place {
+    fn id() -> Id {
+        Id::unique("home-slides-place")
+    }
+
+    pub(in crate::ui) fn keep(self, ctx: &egui::Context) {
+        ctx.data_mut(|d| d.insert_temp(Self::id(), self));
+    }
+
+    /// The last one kept, else that of a game's page.
+    pub(in crate::ui) fn last(ctx: &egui::Context) -> Self {
+        ctx.data(|d| d.get_temp(Self::id())).unwrap_or_else(|| {
+            let play = ctx.content_rect().height() * PLAY_AT;
+            Self {
+                name: play - PLAY_SIZE / 2.0 - PLAY_OVER,
+                play,
+            }
+        })
+    }
 }
 
 impl Launcher {
@@ -171,7 +203,14 @@ impl Launcher {
         ui.scope(|ui| {
             ui.multiply_opacity(1.0 - along);
             if let Some(lead) = &lead {
-                name_over(ui, &hero.title, lead, foot);
+                let name = name_over(ui, &hero.title, lead, foot);
+                if to_row <= 0.0 {
+                    Place {
+                        name: name.bottom() - window.top(),
+                        play: foot + PLAY_OVER + PLAY_SIZE / 2.0 - window.top(),
+                    }
+                    .keep(&ctx);
+                }
             }
         });
         let buttons = lead.is_some() && {
@@ -581,11 +620,11 @@ impl Launcher {
 }
 
 /// What a round button shows.
-struct Round<'a> {
-    icon: Icon,
-    said: &'a str,
-    tone: Tone,
-    working: bool,
+pub(in crate::ui) struct Round<'a> {
+    pub icon: Icon,
+    pub said: &'a str,
+    pub tone: Tone,
+    pub working: bool,
 }
 
 impl<'a> Round<'a> {
@@ -600,7 +639,14 @@ impl<'a> Round<'a> {
 }
 
 /// A round button that fills `rect`. One that is not `live` is only a picture: the focus passes it by.
-fn disc(ui: &Ui, rect: Rect, id: Id, face: Round<'_>, enabled: bool, live: bool) -> Response {
+pub(in crate::ui) fn disc(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    face: Round<'_>,
+    enabled: bool,
+    live: bool,
+) -> Response {
     let sense = if enabled && live {
         Sense::click()
     } else {
@@ -608,6 +654,13 @@ fn disc(ui: &Ui, rect: Rect, id: Id, face: Round<'_>, enabled: bool, live: bool)
     };
     let response = ui.interact(rect, id, sense);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, face.said));
+    paint_disc(ui, rect, &face, enabled);
+    focus_ring(ui, rect, &response, (rect.width() / 2.0) as u8);
+    response
+}
+
+/// [`disc`] without the button.
+pub(in crate::ui) fn paint_disc(ui: &Ui, rect: Rect, face: &Round<'_>, enabled: bool) {
     let ctx = ui.ctx();
     let main = face.tone == Tone::Primary && enabled;
     let r = rect.width() / 2.0;
@@ -630,8 +683,6 @@ fn disc(ui: &Ui, rect: Rect, id: Id, face: Round<'_>, enabled: bool, live: bool)
         shapes.extend(icons::shapes(face.icon, glyph, ink));
     }
     ui.painter().extend(shapes);
-    focus_ring(ui, rect, &response, r as u8);
-    response
 }
 
 /// The name of a screen's games, in the room of a shelf's heading.
@@ -737,34 +788,72 @@ fn my_games<'a>(data: &'a HomeData, stars: &Stars<'a>) -> Vec<CoverItem<'a>> {
 
 /// The words of the game in focus, in the middle of the page and ending at `foot`. Where its title stands.
 pub(in crate::ui) fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) -> Rect {
+    Name::set(ui, title, lead.status.as_ref(), &lead.lines).paint(ui, foot)
+}
+
+/// A title with a line over it and lines under it, all in the middle of the page.
+pub(in crate::ui) struct Name<'a> {
+    status: Option<(&'a Line, std::sync::Arc<egui::Galley>)>,
+    title: std::sync::Arc<egui::Galley>,
+    lines: Vec<(&'a Line, std::sync::Arc<egui::Galley>)>,
+    pub height: f32,
+}
+
+impl<'a> Name<'a> {
     const GAP: f32 = 6.0;
-    let page = ui.available_rect_before_wrap();
-    let width = page.width() * 0.6;
-    let title = stage::title(ui, title, width);
-    let line = |line| (line, stage::line_galley(ui, line, width));
-    let left = |wide: f32| page.center().x - wide / 2.0;
-    let status: Vec<_> = lead.status.iter().map(line).collect();
-    let lines: Vec<_> = lead.lines.iter().map(line).collect();
-    let words = status.iter().chain(&lines);
-    let height = title.size().y + words.map(|(_, g)| g.size().y + GAP).sum::<f32>();
-    let mut y = foot - height;
-    for (line, galley) in status {
-        let h = galley.size().y;
-        let x = left(stage::line_width(line, &galley));
-        stage::paint_line(ui.painter(), pos2(x, y), line, galley);
-        y += h + GAP;
+
+    pub(in crate::ui) fn set(
+        ui: &Ui,
+        title: &str,
+        status: Option<&'a Line>,
+        lines: &'a [Line],
+    ) -> Self {
+        let width = ui.available_rect_before_wrap().width() * 0.6;
+        let title = stage::title(ui, title, width);
+        let line = |line| (line, stage::line_galley(ui, line, width));
+        let status = status.map(line);
+        let lines: Vec<_> = lines.iter().map(line).collect();
+        let words = status.iter().chain(&lines);
+        let height = title.size().y + words.map(|(_, g)| g.size().y + Self::GAP).sum::<f32>();
+        Self {
+            status,
+            title,
+            lines,
+            height,
+        }
     }
-    let h = title.size().y;
-    let place = Rect::from_min_size(pos2(left(title.size().x), y), title.size());
-    // Rows of a long name line up at their start: the widest one stands in the middle.
-    ui.painter().galley(place.min, title, *ON_SURFACE);
-    y += h;
-    for (line, galley) in lines {
-        y += GAP;
-        let h = galley.size().y;
-        let x = left(stage::line_width(line, &galley));
-        stage::paint_line(ui.painter(), pos2(x, y), line, galley);
+
+    /// Ends at `foot`. Where the title stands.
+    pub(in crate::ui) fn paint(self, ui: &Ui, foot: f32) -> Rect {
+        self.paint_coming(ui, foot, 1.0)
+    }
+
+    /// [`Self::paint`] with the lines around the title only as far there as `come` says.
+    pub(in crate::ui) fn paint_coming(self, ui: &Ui, foot: f32, come: f32) -> Rect {
+        let mut around = ui.painter().clone();
+        around.multiply_opacity(come);
+        let middle = ui.available_rect_before_wrap().center().x;
+        let left = |wide: f32| middle - wide / 2.0;
+        let mut y = foot - self.height;
+        if let Some((line, galley)) = self.status {
+            let h = galley.size().y;
+            let x = left(stage::line_width(line, &galley));
+            stage::paint_line(&around, pos2(x, y), line, galley);
+            y += h + Self::GAP;
+        }
+        let title = self.title;
+        let h = title.size().y;
+        let place = Rect::from_min_size(pos2(left(title.size().x), y), title.size());
+        // Rows of a long name line up at their start: the widest one stands in the middle.
+        ui.painter().galley(place.min, title, *ON_SURFACE);
         y += h;
+        for (line, galley) in self.lines {
+            y += Self::GAP;
+            let h = galley.size().y;
+            let x = left(stage::line_width(line, &galley));
+            stage::paint_line(&around, pos2(x, y), line, galley);
+            y += h;
+        }
+        place
     }
-    place
 }

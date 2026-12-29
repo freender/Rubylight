@@ -33,13 +33,13 @@ mod hdr_calibration;
 mod help;
 mod home;
 mod host_details_limiter;
-pub mod macro_editor;
 pub mod hub_conflict;
 mod icons;
 mod latency_bench;
 pub mod launch_curtain;
 mod launch_scene;
 mod library;
+pub mod macro_editor;
 mod navigation;
 pub mod numpad;
 pub mod onscreen_pad;
@@ -892,6 +892,13 @@ impl Launcher {
         // covers the launcher whole.
         if self.scene_up(&view) {
             self.launch_scene(ui, &view, escape, &mut commands);
+            if self.launch_slides() {
+                let leaves = commands.iter().any(|c| matches!(c, Command::CancelConnect));
+                if leaves || !self.scene_up(&view) {
+                    transition::keep_before(&ctx, ui.layer_id(), true);
+                }
+                transition::turn(&ctx, true);
+            }
             self.draw_toast(&ctx);
             return commands;
         }
@@ -1188,6 +1195,12 @@ impl Launcher {
             && !numpad::is_open(&ctx)
         {
             crate::gui::tv_focus(&ctx, focus_before);
+        }
+        if self.launch_slides() {
+            if commands.iter().any(|c| matches!(c, Command::Launch { .. })) {
+                transition::keep_before(&ctx, ui.layer_id(), false);
+            }
+            transition::turn(&ctx, false);
         }
         if !self.panel_is_up(&view) && self.toast.is_none() {
             self.draw_pc_recheck(&ctx, view.hosts);

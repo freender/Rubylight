@@ -4,10 +4,8 @@
 use nightjar_policy::game_info::cache::Facts;
 
 use super::*;
-use crate::ui::home::slides::{self, DIM, HERO, Lead, PLAY_OVER, PLAY_SIZE, WORD_GAP};
+use crate::ui::home::slides::{self, DIM, HERO, Lead, PLAY_AT, PLAY_OVER, PLAY_SIZE, WORD_GAP};
 
-/// Where Play's middle stands, as a share of the window's height.
-const PLAY_AT: f32 = 0.648;
 /// From the word under Play to the facts, beside each of them, and the least of that where many are long.
 const FACTS_OVER: f32 = 22.0;
 const FACT_PAD: f32 = 22.0;
@@ -110,6 +108,13 @@ impl Launcher {
             ui.multiply_opacity(shown);
             let foot = at.y - PLAY_SIZE / 2.0 - PLAY_OVER;
             let title = slides::name_over(ui, &hero.title, lead, foot);
+            if along <= 0.0 {
+                slides::Place {
+                    name: title.bottom() - window.top(),
+                    play: at.y - window.top(),
+                }
+                .keep(&ctx);
+            }
             ui.interact(title, Id::unique("game-title"), Sense::hover())
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &hero.title));
             let word = at.y + PLAY_SIZE / 2.0 + WORD_GAP + t::TYPE_BODY_LINE;

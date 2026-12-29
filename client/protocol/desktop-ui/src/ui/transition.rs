@@ -249,5 +249,95 @@ pub fn leave(ctx: &Context) {
     ctx.data_mut(|d| d.insert_temp(last_id(), last));
 }
 
+/// How long the launcher and the scene of a start take to turn into each other, and how long after the press
+/// that may still happen.
+const TURN_SECONDS: f64 = 0.35;
+const TURN_WAITS: f64 = 5.0;
+
+/// What the launcher or the scene of a start showed when a press asked for the other.
+#[derive(Clone)]
+struct Before {
+    shapes: std::sync::Arc<Vec<ClippedShape>>,
+    scene: bool,
+    kept: f64,
+    left: Option<f64>,
+}
+
+fn before_id() -> Id {
+    Id::unique("launch-before")
+}
+
+/// The art both of them have: it is not kept, or it would lie over itself.
+pub(super) fn stands(ctx: &Context, art: Painted) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(before_id(), (frame, art)));
+}
+
+/// How far what is new in the scene of a start has come.
+pub(super) fn turned_in(ctx: &Context) -> f32 {
+    let before = ctx.data(|d| d.get_temp::<Before>(before_id()));
+    let Some(before) = before.filter(|b| !b.scene) else {
+        return 1.0;
+    };
+    let now = ctx.input(|i| i.time);
+    let since = before.left.unwrap_or(now);
+    ((now - since) / TURN_SECONDS).clamp(0.0, 1.0) as f32
+}
+
+/// Keeps what `layer` shows this frame but its ground, for [`turn`]. `scene` says which of the two that is.
+pub(super) fn keep_before(ctx: &Context, layer: LayerId, scene: bool) {
+    if !spring::motion(ctx) {
+        return;
+    }
+    let window = ctx.content_rect();
+    let frame = ctx.cumulative_frame_nr();
+    let art = ctx.data(|d| d.get_temp::<(u64, Painted)>(before_id()));
+    let art = art.filter(|(at, art)| *at == frame && art.layer == layer);
+    let kept = |(n, shape): (usize, &ClippedShape)| {
+        let art = art.is_some_and(|(_, art)| (art.from.0..art.to.0).contains(&n));
+        let canvas = matches!(&shape.shape, egui::Shape::Rect(r) if r.rect.contains_rect(window));
+        (!art && !canvas).then(|| shape.clone())
+    };
+    let shapes = ctx.graphics(|g| {
+        g.get(layer)
+            .map(|l| l.all_entries().enumerate().filter_map(kept).collect())
+    });
+    let before = Before {
+        shapes: std::sync::Arc::new(shapes.unwrap_or_default()),
+        scene,
+        kept: ctx.input(|i| i.time),
+        left: None,
+    };
+    ctx.data_mut(|d| d.insert_temp(before_id(), before));
+}
+
+/// What was kept fades out over the other one. What both show stands still.
+pub(super) fn turn(ctx: &Context, scene: bool) {
+    let Some(mut before) = ctx.data(|d| d.get_temp::<Before>(before_id())) else {
+        return;
+    };
+    let now = ctx.input(|i| i.time);
+    if before.left.is_none() && before.scene == scene {
+        if now - before.kept > TURN_WAITS {
+            ctx.data_mut(|d| d.remove::<Before>(before_id()));
+        }
+        return;
+    }
+    let t = ((now - *before.left.get_or_insert(now)) / TURN_SECONDS) as f32;
+    if t >= 1.0 || !spring::motion(ctx) {
+        ctx.data_mut(|d| d.remove::<Before>(before_id()));
+        return;
+    }
+    ctx.request_repaint();
+    let layer = LayerId::new(egui::Order::Middle, before_id());
+    let mut painter = ctx.layer_painter(layer);
+    painter.set_opacity((1.0 - t).powi(2));
+    for shape in before.shapes.iter() {
+        painter.set_clip_rect(shape.clip_rect);
+        painter.add(shape.shape.clone());
+    }
+    ctx.data_mut(|d| d.insert_temp(before_id(), before));
+}
+
 #[cfg(test)]
 mod tests;

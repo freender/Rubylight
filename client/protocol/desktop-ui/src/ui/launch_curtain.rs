@@ -9,10 +9,11 @@
 
 use nightjar_policy::launch_curtain::{Attention, HINT, SHOW_SCREEN, View};
 
+use super::launch_scene::front;
 use super::launch_scene::{
     Lead, Line, Placed, Under, Words, curtain_words, stage_button, words_column,
 };
-use super::stage::{Picture, Sharp};
+use super::stage::{self, Picture, Sharp};
 use super::*;
 use crate::strings::fill;
 
@@ -32,6 +33,10 @@ pub struct Scene<'a> {
     pub app_id: i32,
     /// The cover, when the launcher has it; the game's tile otherwise.
     pub art: Option<&'a Art>,
+    /// The start goes on as the launcher of a TV whose Home slides began it, with the game's wide art if there
+    /// is some.
+    pub slides: bool,
+    pub wide: Option<&'a Art>,
     pub view: &'a View,
     /// Active input-device hints for Show PC screen and Cancel (`InputSource::go` / `back`).
     pub go_hint: &'a [crate::glyphs::Piece],
@@ -75,6 +80,9 @@ pub fn show(ui: &mut Ui, scene: &Scene<'_>) -> Option<Pressed> {
     let ctx = ui.ctx().clone();
     let screen = ctx.content_rect();
     ui.painter().add(ground(screen));
+    if scene.slides {
+        return whole(ui, scene);
+    }
     let faces = faces(scene);
     let (across, _) = words_column(&ctx);
     let rows = rows(ui, &faces, across.span());
@@ -104,6 +112,78 @@ pub fn show(ui: &mut Ui, scene: &Scene<'_>) -> Option<Pressed> {
         }
     }
     pressed
+}
+
+/// The curtain as [`front`] shows a start. The app does what the keys say, a pointer presses them here.
+fn whole(ui: &mut Ui, scene: &Scene<'_>) -> Option<Pressed> {
+    let ctx = ui.ctx().clone();
+    let id = Id::unique(("cover-in", scene.host_id, scene.app_id as u32));
+    let picture = match scene.wide {
+        Some(Art::Ready(art)) => Picture::Wide {
+            art: art.clone(),
+            soft: crate::ambient::soft_texture(&ctx, art.id()),
+        },
+        _ => picture(&ctx, scene, id),
+    };
+    let quiet = *ON_SURFACE_VARIANT;
+    let line = |words| front::Under {
+        words,
+        ink: quiet,
+        rows: 1,
+    };
+    let asked = scene.view.attention.as_ref();
+    let asks = asked.map(attention_line);
+    let word = match &asks {
+        Some(asks) => asks.as_str(),
+        None if scene.view.stage.is_none() && !scene.game.trim().is_empty() => tr("Starting game"),
+        None => stage_word(scene.view),
+    };
+    let lines = asked.map_or_else(Vec::new, |asked| {
+        [asked.title.as_str(), curtain_words(HINT)]
+            .into_iter()
+            .filter(|words| !words.is_empty())
+            .map(line)
+            .collect()
+    });
+    let ink = if asked.is_some() { *WARN } else { *OK };
+    let show = front::KeyHint {
+        id: Id::unique("curtain-show-screen"),
+        pieces: scene.go_hint,
+        does: curtain_words(SHOW_SCREEN),
+    };
+    let cancel = front::KeyHint {
+        id: Id::unique("curtain-cancel"),
+        pieces: scene.cancel_hint,
+        does: tr("Cancel"),
+    };
+    let (shows, cancels) = (show.id, cancel.id);
+    let keys: Vec<_> = scene
+        .view
+        .dismissible
+        .then_some(show)
+        .into_iter()
+        .chain([cancel])
+        .collect();
+    let pressed = front::Start {
+        game: Id::unique(("stage", scene.host_id, scene.app_id as u32)),
+        picture,
+        status: stage::Line::new(scene.pc, *ON_SURFACE).dot(ink),
+        title: scene.title(),
+        word,
+        lines,
+        ring: if asked.is_some() {
+            front::Ring::Waits
+        } else {
+            front::Ring::Turning(None)
+        },
+        keys: &keys,
+    }
+    .show(ui);
+    match pressed {
+        Some(id) if id == shows => Some(Pressed::ShowScreen),
+        Some(id) if id == cancels => Some(Pressed::Cancel),
+        _ => None,
+    }
 }
 
 /// A solid ground keeps all video behind the curtain until the user can see it.
@@ -230,7 +310,7 @@ mod tests {
     /// The curtain over a white frame for a few frames at 1280×800, as the stream's overlay draws
     /// it; `click` names a button to press and release on the way.
     fn draw(view: &View, click: Option<&str>) -> Drawn {
-        draw_with_hints(view, click, &[], &[])
+        draw_with_hints(view, click, &[], &[], false)
     }
 
     fn draw_with_hints(
@@ -238,6 +318,7 @@ mod tests {
         click: Option<&str>,
         go_hint: &[crate::glyphs::Piece],
         cancel_hint: &[crate::glyphs::Piece],
+        slides: bool,
     ) -> Drawn {
         theme::own_look(Look::Night);
         let ctx = egui::Context::default();
@@ -250,6 +331,8 @@ mod tests {
             host_id: 7,
             app_id: 3,
             art: None,
+            slides,
+            wide: None,
             view,
             go_hint,
             cancel_hint,
@@ -451,9 +534,42 @@ mod tests {
         };
         let go = [Piece::Face("A")];
         let back = [Piece::Face("B")];
-        let drawn = draw_with_hints(&view, None, &go, &back);
+        let drawn = draw_with_hints(&view, None, &go, &back, false);
         assert!(has(&drawn, "Show PC screen") && has(&drawn, "Cancel"));
         assert!(has(&drawn, "A") && has(&drawn, "B"), "{:?}", drawn.texts);
+    }
+
+    /// On a TV whose Home slides the curtain hides the picture as well, and says and does the same.
+    #[test]
+    fn a_sliding_homes_curtain_says_and_does_what_the_other_one_does() {
+        let mut view = View {
+            stage: Some(OPENING),
+            attention: None,
+            dismissible: false,
+        };
+        let draw = |view: &View, click| draw_with_hints(view, click, &[], &[], true);
+        let drawn = draw(&view, Some("curtain-cancel"));
+        for text in ["Open World", "Living Room PC", "Opening window", "Cancel"] {
+            assert!(has(&drawn, text), "{text} in {:?}", drawn.texts);
+        }
+        assert!(!has(&drawn, "Show PC screen"));
+        assert_eq!(drawn.pressed, Some(Pressed::Cancel));
+        for (x, y) in [(2, 2), (1277, 797), (640, 40), (900, 790)] {
+            let seen = drawn.canvas.pixel(x, y);
+            assert!(seen[..3].iter().all(|c| *c < 0.6) && seen[3] > 0.99);
+        }
+
+        view.dismissible = true;
+        view.attention = Some(Attention {
+            words: SIGN_IN,
+            launcher: Some("Steam"),
+            title: "Steam Guard".into(),
+        });
+        let drawn = draw(&view, Some("curtain-show-screen"));
+        for text in ["Steam wants you to sign in", "Steam Guard", HINT.en] {
+            assert!(has(&drawn, text), "{text} in {:?}", drawn.texts);
+        }
+        assert_eq!(drawn.pressed, Some(Pressed::ShowScreen));
     }
 
     /// The curtain's stage and its card over a white frame, for the eye:
@@ -512,6 +628,10 @@ mod tests {
             draw(&view, None)
                 .canvas
                 .save(&dir.join(format!("{name}.png")));
+            let key = |name: &str| [crate::glyphs::Piece::Key(name.into())];
+            draw_with_hints(&view, None, &key("OK"), &key("Back"), true)
+                .canvas
+                .save(&dir.join(format!("{name}-slides.png")));
         }
     }
 }

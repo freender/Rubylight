@@ -9,7 +9,11 @@ pub(crate) use runtime::{PendingEnd, StreamDiskIo, TimerResolution};
 use runtime::{REASON_WAIT, StreamAgain, save_stream_settings};
 
 fn numbered_macro(saved: &shortcuts::Shortcuts, digit: usize) -> Option<&shortcuts::Shortcut> {
-    saved.data.iter().filter(|s| !s.steps.is_empty()).nth(digit.checked_sub(1)?)
+    saved
+        .data
+        .iter()
+        .filter(|s| !s.steps.is_empty())
+        .nth(digit.checked_sub(1)?)
 }
 
 #[test]
@@ -1619,6 +1623,10 @@ impl App {
                 .curtain_down()
                 .then(|| host.art.get(&streaming.app().id).cloned())
                 .flatten();
+            self.overlay.curtain_slides = self.launcher.launch_slides();
+            self.overlay.curtain_wide = (streaming.curtain_down() && self.overlay.curtain_slides)
+                .then(|| host.hero_art.get(&streaming.app().id).cloned())
+                .flatten();
         } else {
             self.overlay.session_snapshot = Default::default();
         }
@@ -3200,8 +3208,11 @@ impl App {
                                 // Send synthetic down immediately and defer release by ~55 ms so
                                 // games polling at 30-60 Hz reliably observe the short press.
                                 self.flush_pending_radial_start_tap();
-                                let down_ev =
-                                    Self::synthetic_gamepad_button_event(gb.which, wheel_button, true);
+                                let down_ev = Self::synthetic_gamepad_button_event(
+                                    gb.which,
+                                    wheel_button,
+                                    true,
+                                );
                                 if let Some((streaming, _)) = self.streaming.as_mut() {
                                     streaming.handle(
                                         &down_ev,

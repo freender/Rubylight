@@ -1757,6 +1757,177 @@ fn a_sliding_homes_game_page_fits_the_state_of_its_game() {
     assert_eq!(go(&mut f, Key::ArrowUp), "hero-options");
 }
 
+/// The start of `app` that the launcher shows, as far as `stage`.
+fn start_of(f: &Frames, app: i32, stage: &str) -> ConnectingView {
+    ConnectingView {
+        app: "Racing Game".into(),
+        host: f.hosts.list[0].display_name().to_owned(),
+        stage: stage.into(),
+        host_id: f.hosts.list[0].id,
+        app_id: app,
+        notice: None,
+        hint: None,
+    }
+}
+
+/// Where the title and Play's disc stand.
+fn title_and_play(f: &Frames, title: &str) -> (Rect, Rect) {
+    let named = f
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == title => {
+                Some(text.visual_bounding_rect()).filter(|rect| rect.height() > 24.0)
+            }
+            _ => None,
+        });
+    let discs = meshes_holding(&f.shapes, *MOON);
+    (named.expect("a title"), *discs.last().expect("Play"))
+}
+
+/// A start leaves the name and Play where they were, OK does nothing more, and Back ends it.
+#[test]
+fn a_sliding_homes_start_keeps_play_in_place_until_back() {
+    for from_page in [false, true] {
+        let mut f = sliding_home(true);
+        let name = if from_page { "start-page" } else { "start" };
+        let host = f.hosts.list[0].id;
+        if from_page {
+            let app = HERO_APP as u32;
+            f.l.open(Screen::Game { host, app });
+            settled(&mut f);
+        }
+        let title = f.l.hero.clone().expect("a game").title;
+        let before = title_and_play(&f, &title);
+        let played = f.press(Key::Enter);
+        assert!(played.iter().any(|c| matches!(c, Command::Launch { .. })));
+        let mut launch = start_of(&f, HERO_APP, "Setting up the stream");
+        launch.app.clone_from(&title);
+        f.connecting = Some(launch.clone());
+        f.frame(Vec::new());
+        f.frame(Vec::new());
+        shoot_page(&mut f, &format!("{name}-turns"));
+        settled(&mut f);
+        shoot_page(&mut f, name);
+        let after = title_and_play(&f, &title);
+        assert!((before.0.center() - after.0.center()).length() < 1.0);
+        assert!((before.1.center() - after.1.center()).length() < 1.0);
+        for said in ["Starting game", "Setting up the stream", "Cancel"] {
+            assert!(shows(&f, said), "{said}: {:?}", f.drawn);
+        }
+        assert!(!shows(&f, "PCs"), "the bar is gone");
+        assert!(f.press(Key::Enter).is_empty(), "OK is no Cancel");
+        assert!(matches!(
+            f.press(Key::Escape).as_slice(),
+            [Command::CancelConnect]
+        ));
+        f.connecting = None;
+        settled(&mut f);
+        assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+        assert!(shows(&f, "PCs"));
+
+        launch.hint = Some(
+            "Hold BACK on the remote, or Start + Back on the controller, opens the Control Center."
+                .into(),
+        );
+        f.connecting = Some(launch.clone());
+        settled(&mut f);
+        shoot_page(&mut f, &format!("{name}-hint"));
+        let notice = "Steam Performance Overlay is off; set it to level 1 or higher for smooth VRR under Gamescope.";
+        launch.notice = Some(notice.into());
+        f.connecting = Some(launch.clone());
+        settled(&mut f);
+        assert!(shows(&f, notice));
+        shoot_page(&mut f, &format!("{name}-notice"));
+        f.l.reconnecting = true;
+        launch.notice = None;
+        launch.stage = "Reconnecting \u{b7} attempt 2 of 5".into();
+        f.connecting = Some(launch);
+        settled(&mut f);
+        for said in ["Connection interrupted", "Stop reconnecting"] {
+            assert!(shows(&f, said), "{said}: {:?}", f.drawn);
+        }
+        shoot_page(&mut f, &format!("{name}-again"));
+    }
+}
+
+/// Without motion the ring stands still, asks for no more frames, and is drawn as far as the start has come.
+#[test]
+fn a_sliding_homes_start_stands_still_without_motion() {
+    let mut f = sliding_home(true);
+    f.l.settings.reduce_motion = ReduceMotion::Reduce;
+    settled(&mut f);
+    f.press(Key::Enter);
+    f.connecting = Some(start_of(&f, HERO_APP, "Starting the stream"));
+    f.frame(Vec::new());
+    f.frame(Vec::new());
+    let first = f.shapes.clone();
+    settled(&mut f);
+    assert_eq!(first.len(), f.shapes.len());
+    assert!(first == f.shapes, "nothing moves");
+    shoot_page(&mut f, "start-still");
+}
+
+/// A start that failed has the way on where Play was, what else there is under it, and Back goes back to Play.
+#[test]
+fn a_sliding_homes_failed_start_has_the_way_on_in_plays_place() {
+    let mut f = sliding_home(true);
+    let host = f.hosts.list[0].id;
+    let app = HERO_APP as u32;
+    f.l.open(Screen::Game { host, app });
+    settled(&mut f);
+    let launch = start_of(&f, HERO_APP, "");
+    let settings = Some(settings_line((3840, 2160, 60, 80_000)));
+    let fail = |f: &mut Frames, body: &str| {
+        f.l.start_failed(launch.clone(), body, settings.clone());
+        settled(f);
+    };
+    let focus = |f: &Frames| f.ctx.memory(|m| m.focused());
+    fail(&mut f, "The PC did not answer in time.");
+    for said in [
+        "The stream could not start",
+        "The PC did not answer in time.",
+        "Try again",
+        "Details",
+    ] {
+        assert!(shows(&f, said), "{said}: {:?}", f.drawn);
+    }
+    assert_eq!(focus(&f), Some(Id::unique("launch-retry")));
+    shoot_page(&mut f, "failed");
+    f.press(Key::ArrowDown);
+    settled(&mut f);
+    assert_eq!(focus(&f), Some(Id::unique("launch-details")));
+    f.press(Key::Enter);
+    settled(&mut f);
+    for id in ["launch-settings", "launch-test"] {
+        f.press(Key::ArrowDown);
+        settled(&mut f);
+        assert_eq!(focus(&f), Some(Id::unique(id)));
+        let at = rect_of(&f, Id::unique(id));
+        assert!(f.ctx.content_rect().contains_rect(at), "{id}: {at:?}");
+    }
+    shoot_page(&mut f, "failed-details");
+    for _ in 0..3 {
+        f.press(Key::ArrowUp);
+        settled(&mut f);
+    }
+    assert_eq!(focus(&f), Some(Id::unique("launch-retry")));
+    shoot_page(&mut f, "failed-back-up");
+    let again = f.press(Key::Enter);
+    assert!(again.iter().any(|c| matches!(c, Command::RetryLaunch)));
+
+    fail(
+        &mut f,
+        &"The PC answered but the stream could not connect to it ".repeat(6),
+    );
+    shoot_page(&mut f, "failed-long");
+    f.press(Key::Escape);
+    settled(&mut f);
+    assert!(f.no_dialog());
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+}
+
 /// The name of whichever game has the focus stands in the middle of its art, also without wide art.
 #[test]
 fn a_tvs_first_screen_names_its_game_in_the_middle() {

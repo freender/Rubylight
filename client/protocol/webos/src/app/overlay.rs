@@ -299,6 +299,8 @@ impl<'a> App<'a> {
                 host_id,
                 app_id,
                 art: host.and_then(|h| h.art.get(&app_id)),
+                slides: false,
+                wide: None,
                 view: &view,
                 go_hint: &go_hint,
                 cancel_hint: &cancel_hint,
