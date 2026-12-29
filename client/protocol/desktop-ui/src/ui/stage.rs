@@ -10,7 +10,7 @@ mod art;
 mod movement;
 #[cfg(test)]
 pub(super) use art::words_scrim;
-use art::{Above, Fade};
+use art::{Above, Fade, Spread};
 pub(super) use art::{Picture, Sharp};
 pub(super) use movement::selected;
 
@@ -481,7 +481,12 @@ pub(super) fn backdrop(
             CoverAt::Page(foot) if Form::of(ctx) == Form::Phone => (Above::Buttons, foot),
             CoverAt::Page(foot) => (Above::Bar, foot),
         };
-        fade.paint(ui, rect, upright, shown.art);
+        let spread = if upright {
+            Spread::Upright
+        } else {
+            Spread::Side
+        };
+        fade.paint(ui, rect, spread, shown.art);
         if upright {
             art::paint_scrim_upright(ui, rect, safe, above, foot + UPRIGHT_AIR);
         } else {
@@ -490,6 +495,17 @@ pub(super) fn backdrop(
     }
     paint_covers(ui, &fade, shown.cover);
     fade.now.sharp().map(|_| place)
+}
+
+/// [`backdrop`] for art that fills the window behind words in its middle. A game without wide art has its
+/// cover's colours or its tile's there, and no sharp cover.
+pub(super) fn backdrop_whole(ui: &Ui, id: Id, game: Id, picture: Picture, rect: Rect) {
+    let fade = Fade::step(ui.ctx(), id, game, picture);
+    if matches!((&fade.now, &fade.was), (Picture::Plain, None)) {
+        return;
+    }
+    fade.paint(ui, rect, Spread::Whole, rect);
+    art::paint_scrim_whole(ui, rect);
 }
 
 /// Where a cover stands on the art `rect`. A wide page has it from under the bar to the actions' foot. On an

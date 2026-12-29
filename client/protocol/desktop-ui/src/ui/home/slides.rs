@@ -2,7 +2,7 @@
 //! over one row of games; Down slides up all games, and Up slides back.
 
 use super::*;
-use crate::ui::stage::{self, CoverAt, Line};
+use crate::ui::stage::{self, Line};
 use egui::style::ScrollAnimation;
 
 /// How long one screen takes to slide to the other.
@@ -79,9 +79,7 @@ impl Launcher {
         if let Some(lead) = &lead {
             let id = Id::unique("home-slides");
             let game = Id::unique(("stage", hero.host, hero.app));
-            let foot = window.top() + (row_top - top) - NAME_GAP;
-            let at = CoverAt::Page(foot);
-            stage::backdrop(ui, id, game, lead.picture.clone(), window, at);
+            stage::backdrop_whole(ui, id, game, lead.picture.clone(), window);
         }
         let veil = frame::canvas(&ctx).gamma_multiply(DIM * along);
         ui.painter().rect_filled(window, 0.0, veil);
@@ -262,13 +260,14 @@ fn my_games(data: &HomeData) -> Vec<CoverItem<'_>> {
     items
 }
 
-/// The words of the game in focus, which end at `foot`.
+/// The words of the game in focus, in the middle of the page and ending at `foot`.
 fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) {
     const GAP: f32 = 6.0;
     let page = ui.available_rect_before_wrap();
     let width = page.width() * 0.6;
     let title = stage::title(ui, title, width);
     let line = |line| (line, stage::line_galley(ui, line, width));
+    let left = |wide: f32| page.center().x - wide / 2.0;
     let status: Vec<_> = lead.status.iter().map(line).collect();
     let lines: Vec<_> = lead.lines.iter().map(line).collect();
     let words = status.iter().chain(&lines);
@@ -276,17 +275,20 @@ fn name_over(ui: &Ui, title: &str, lead: &Lead, foot: f32) {
     let mut y = foot - height;
     for (line, galley) in status {
         let h = galley.size().y;
-        stage::paint_line(ui, pos2(page.left(), y), line, galley);
+        let x = left(stage::line_width(line, &galley));
+        stage::paint_line(ui, pos2(x, y), line, galley);
         y += h + GAP;
     }
     let h = title.size().y;
+    // Rows of a long name line up at their start: the widest one stands in the middle.
     ui.painter()
-        .galley(pos2(page.left(), y), title, *ON_SURFACE);
+        .galley(pos2(left(title.size().x), y), title, *ON_SURFACE);
     y += h;
     for (line, galley) in lines {
         y += GAP;
         let h = galley.size().y;
-        stage::paint_line(ui, pos2(page.left(), y), line, galley);
+        let x = left(stage::line_width(line, &galley));
+        stage::paint_line(ui, pos2(x, y), line, galley);
         y += h;
     }
 }

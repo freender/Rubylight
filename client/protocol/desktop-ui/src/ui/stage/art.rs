@@ -32,9 +32,21 @@ pub(in crate::ui) struct Sharp {
     pub art: Option<Art>,
 }
 
+/// How a stage lays out its wide art.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Spread {
+    /// Sharp at the end side, beside the words.
+    Side,
+    /// Over the words of a screen that is not wide.
+    Upright,
+    /// From edge to edge, the words in its middle.
+    Whole,
+}
+
 /// Where the part of wide art stands that matters most, as shares of it.
 const FOCUS_WIDE: Vec2 = vec2(0.5, 0.42);
 const FOCUS_UPRIGHT: Vec2 = vec2(0.74, 0.5);
+const FOCUS_WHOLE: Vec2 = vec2(0.5, 0.5);
 /// The least of a wide window the sharp art takes, and how much of its own width its start edge fades in
 /// over.
 const ART_SHARE: f32 = 0.8;
@@ -170,8 +182,8 @@ impl Picture {
         }
     }
 
-    /// Draws the picture over `rect` at `alpha`, `upright` on a screen that is not wide.
-    fn paint(&self, ui: &Ui, rect: Rect, upright: bool, alpha: f32, wide: Rect) {
+    /// Draws the picture over `rect` at `alpha`.
+    fn paint(&self, ui: &Ui, rect: Rect, spread: Spread, alpha: f32, wide: Rect) {
         let painter = ui.painter();
         let soft = |texture: &TextureHandle| {
             let part = fill_uv(texture.size_vec2(), rect.size(), Vec2::splat(0.5));
@@ -207,19 +219,21 @@ impl Picture {
                 if let Some(under) = under {
                     soft(under);
                 }
-                let (place, focus) = if upright {
-                    (wide, FOCUS_UPRIGHT)
-                } else {
-                    let width = (wide.width() * ART_SHARE)
-                        .max(2.0 * wide.height())
-                        .min(wide.width());
-                    (wide.with_min_x(wide.right() - width), FOCUS_WIDE)
+                let (place, focus) = match spread {
+                    Spread::Upright => (wide, FOCUS_UPRIGHT),
+                    Spread::Whole => (wide, FOCUS_WHOLE),
+                    Spread::Side => {
+                        let width = (wide.width() * ART_SHARE)
+                            .max(2.0 * wide.height())
+                            .min(wide.width());
+                        (wide.with_min_x(wide.right() - width), FOCUS_WIDE)
+                    }
                 };
                 let uv = fill_uv(art.size_vec2(), place.size(), focus);
-                let stops: &[(f32, f32)] = if upright {
-                    &[(0.0, alpha), (1.0, alpha)]
-                } else {
+                let stops: &[(f32, f32)] = if spread == Spread::Side {
                     &[(0.0, 0.0), (ART_FADE, alpha), (1.0, alpha)]
+                } else {
+                    &[(0.0, alpha), (1.0, alpha)]
                 };
                 painter
                     .with_clip_rect(rect)
@@ -262,6 +276,26 @@ pub(super) fn paint_scrim(ui: &Ui, rect: Rect, safe_top: f32, above: Above, word
     let end = words_end - rect.left();
     let side = side_stops(rect.width(), words, frame::is_narrow(ui.ctx()), end);
     painter.add(veil(rect, false, side, canvas));
+}
+
+/// The scrim over art that fills the screen: under the bar, at the foot, and evenly under the words in its
+/// middle, which any art has to leave readable.
+pub(super) fn paint_scrim_whole(ui: &Ui, rect: Rect) {
+    let canvas = frame::canvas(ui.ctx());
+    let painter = ui.painter();
+    let h = rect.height();
+    let ground = match look() {
+        Look::HighContrast => 0.8,
+        Look::Day => 0.62,
+        Look::Night | Look::Oled => 0.5,
+    };
+    painter.rect_filled(rect, 0.0, canvas.gamma_multiply(ground));
+    for stops in [
+        [(0.0, 0.82), (0.13, 0.41), (0.26, 0.0)],
+        [(0.36, 0.0), (0.70, 0.82), (1.0, 0.97)],
+    ] {
+        painter.add(veil(rect, true, stops.map(|(at, a)| (at * h, a)), canvas));
+    }
 }
 
 /// The bar stands on this wherever the art goes up behind it.
@@ -393,11 +427,11 @@ impl Fade {
     }
 
     /// Paints the pictures over `rect`: the last one stays under the new until that covers it.
-    pub(super) fn paint(&self, ui: &Ui, rect: Rect, upright: bool, wide: Rect) {
+    pub(super) fn paint(&self, ui: &Ui, rect: Rect, spread: Spread, wide: Rect) {
         if let Some(was) = &self.was {
-            was.paint(ui, rect, upright, self.leaving(), wide);
+            was.paint(ui, rect, spread, self.leaving(), wide);
         }
-        self.now.paint(ui, rect, upright, self.along, wide);
+        self.now.paint(ui, rect, spread, self.along, wide);
     }
 
     /// How strong what it showed before still is.

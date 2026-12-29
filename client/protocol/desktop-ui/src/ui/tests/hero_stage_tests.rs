@@ -1376,6 +1376,43 @@ fn a_tvs_home_slides_between_its_row_and_all_games() {
     assert!(key(&f).starts_with("mine:"), "{}", key(&f));
 }
 
+/// The name of whichever game has the focus stands in the middle of its art, also without wide art.
+#[test]
+fn a_tvs_first_screen_names_its_game_in_the_middle() {
+    let mut f = on_an_apple_tv();
+    f.l.slides = true;
+    rest(&mut f);
+    for n in 0..7 {
+        (0..4).for_each(|_| rest(&mut f));
+        let name =
+            f.l.follow
+                .shown
+                .clone()
+                .or(f.l.hero.clone())
+                .expect("a game")
+                .title;
+        let middles: Vec<f32> = f
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == name => {
+                    Some(text.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .filter(|rect| rect.height() > 24.0)
+            .map(|rect| rect.center().x)
+            .collect();
+        assert_eq!(middles.len(), 1, "{name}: {middles:?}");
+        assert!(
+            (middles[0] - f.size.x / 2.0).abs() < 4.0,
+            "{name}: {middles:?}"
+        );
+        shoot_page(&mut f, &format!("middle-{n}"));
+        f.press(Key::ArrowRight);
+    }
+}
+
 /// The button hints appear with the first press, and the row already stands over their room.
 #[test]
 fn a_tvs_row_of_games_stays_put_on_the_first_press() {
