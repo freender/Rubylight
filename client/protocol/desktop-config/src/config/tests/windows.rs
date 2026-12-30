@@ -842,10 +842,9 @@ fn games_starred_and_hidden_in_two_windows_are_all_kept() {
     };
     type Read = fn(&Store) -> Vec<Favourite>;
     type Save = fn(&Store, &[Favourite]) -> std::io::Result<()>;
-    let lists: [(Read, Save); 3] = [
+    let lists: [(Read, Save); 2] = [
         (Store::favourites, Store::save_favourites),
         (Store::hidden_games, Store::save_hidden_games),
-        (Store::steam_stars_off, Store::save_steam_stars_off),
     ];
     for (games, save) in lists {
         let first = [star("pc", "A", 1), star("pc", "B", 2), star("pc", "C", 3)];

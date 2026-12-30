@@ -208,7 +208,7 @@ impl Launcher {
                     game_menu(
                         host,
                         game,
-                        &self.stars(&[Source::of(host)]),
+                        &self.favourites,
                         &self.hidden_games,
                         show_library,
                     )
@@ -216,6 +216,15 @@ impl Launcher {
                 }) {
                     Some((host, (title, mut actions))) => {
                         self.read_monitors(ctx, host, "menu", commands);
+                        if let GameTarget::Library { app, .. } = game
+                            && console::favourite_for(&[Source::of(host)], id, app)
+                                .is_some_and(|star| self.of_steam(&star, &view.hosts.list))
+                        {
+                            let stars = [GameAction::Star, GameAction::Unstar];
+                            let star = actions.iter_mut().find(|action| stars.contains(action));
+                            star.into_iter()
+                                .for_each(|star| *star = GameAction::InSteam);
+                        }
                         if self.has_play_on_row(ctx, host, game) {
                             actions.insert(1, GameAction::PlayOn);
                         }

@@ -21,7 +21,7 @@ use super::{Profiles, Settings};
 /// The files a backup takes along. Caches, the window's place and the last games stay behind, and so
 /// does the PIN lock: a restore must not lift it. The keys for game facts, wake relays and links to
 /// other services have files of their own and stay behind too.
-const FILES: [&str; 10] = [
+const FILES: [&str; 9] = [
     HOSTS,
     SETTINGS,
     "profiles.json",
@@ -31,7 +31,6 @@ const FILES: [&str; 10] = [
     HOTKEYS_FILE,
     "favourites.json",
     "hidden-games.json",
-    "steam-favourites-off.json",
 ];
 const HOSTS: &str = "hosts.json";
 const SETTINGS: &str = "settings.json";
@@ -165,7 +164,7 @@ fn usable(name: &str, value: &Value) -> bool {
     let text = || serde_json::to_string_pretty(value).unwrap_or_default();
     match name {
         HOSTS => value.is_array() && kept(keep_readable_hosts).is_some(),
-        "favourites.json" | "hidden-games.json" | "steam-favourites-off.json" => {
+        "favourites.json" | "hidden-games.json" => {
             value.is_array() && (entries(value) == 0 || !parse_favourites(&text()).0.is_empty())
         }
         _ if !value.is_object() => false,
@@ -764,7 +763,6 @@ mod tests {
             (HOTKEYS_FILE, r#"{"bindings":{}}"#),
             ("favourites.json", "[3]"),
             ("hidden-games.json", r#"["game"]"#),
-            ("steam-favourites-off.json", "[3]"),
         ] {
             assert_eq!(of(name, value), Err(ContentsError::Damaged), "{name}");
         }

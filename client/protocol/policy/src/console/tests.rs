@@ -1385,7 +1385,7 @@ fn collections_group_and_filter_case_insensitively_with_unique_row_keys() {
 
 #[test]
 fn steams_favourites_come_after_the_stars_and_never_without_a_collection() {
-    use super::steam_stars::{toggle, with_steam};
+    use super::steam_stars::with_steam;
     let of = |id: &str, app, title: &str| game(id, app, title, None, None, Some(true), false);
     let lib = Library {
         revision: "r1".into(),
@@ -1396,7 +1396,7 @@ fn steams_favourites_come_after_the_stars_and_never_without_a_collection() {
     let (zeta, alpha, mid) = (star(0), star(1), star(2));
     let own = [mid.clone()];
     // An older host sends none: the same list, not a copy.
-    let same = with_steam(&[pc], &own, &[]);
+    let same = with_steam(&[pc], &own);
     assert!(matches!(same, std::borrow::Cow::Borrowed(list) if list == own));
 
     let named = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
@@ -1409,26 +1409,9 @@ fn steams_favourites_come_after_the_stars_and_never_without_a_collection() {
     let collections = collections.into_iter().collect();
     pc.collections = Some(&collections);
     assert_eq!(
-        *with_steam(&[pc], &own, &[]),
+        *with_steam(&[pc], &own),
         [mid.clone(), alpha.clone(), zeta.clone()]
     );
-    assert_eq!(
-        *with_steam(&[pc], &own, std::slice::from_ref(&alpha)),
-        [mid.clone(), zeta.clone()]
-    );
-    // Another PC's game of the same id is not the one that lost its star.
-    let elsewhere = Favourite {
-        host: "other".into(),
-        ..alpha.clone()
-    };
-    assert_eq!(with_steam(&[pc], &own, &[elsewhere]).len(), 3);
     pc.paired = false;
-    assert_eq!(*with_steam(&[pc], &own, &[]), own);
-
-    // Starred on both sides: one press takes both, the next brings Steam's back.
-    let (mut stars, mut off) = (own.to_vec(), Vec::new());
-    toggle(&mut stars, &mut off, mid.clone(), true);
-    assert!(stars.is_empty() && off == own);
-    toggle(&mut stars, &mut off, mid, true);
-    assert!(stars.is_empty() && off.is_empty());
+    assert_eq!(*with_steam(&[pc], &own), own);
 }

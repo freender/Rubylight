@@ -193,18 +193,10 @@ impl App {
                 LaunchFrom::Launcher,
             ),
             Command::ToggleFavourite(entry) => {
-                let off = self.launcher.steam_stars_off.clone();
                 let hosts = self.hosts.ui_view();
                 self.launcher.toggle_star(entry, &hosts.list);
                 if let Err(e) = self.store.save_favourites(&self.launcher.favourites) {
                     eprintln!("nightjar: could not save favourites: {e}");
-                }
-                if off != self.launcher.steam_stars_off
-                    && let Err(e) = self
-                        .store
-                        .save_steam_stars_off(&self.launcher.steam_stars_off)
-                {
-                    eprintln!("nightjar: could not save which of Steam's favourites are off: {e}");
                 }
             }
             Command::SetHidden { games, hidden } => {

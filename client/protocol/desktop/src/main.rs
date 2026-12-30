@@ -147,7 +147,8 @@ struct App {
     pending_replace: Option<Box<LaunchPlan>>,
     /// The client command run of a start restarted automatically after a full-chroma refusal: its
     /// start command already ran and its end command stays with the retried stream.
-    pending_client_commands: Option<Arc<nightjar_desktop_media::client_commands::ClientCommandSide>>,
+    pending_client_commands:
+        Option<Arc<nightjar_desktop_media::client_commands::ClientCommandSide>>,
     /// The PC and game being quit because the player chose quit on leave for it.
     quitting_on_leave: Option<(u64, String)>,
     /// How many PCs had answered when the start's stream tip was last looked for (`tip_step`).
@@ -561,8 +562,7 @@ mod ios_main {
                 // No passes drain the queue while suspended. Avoid accumulating
                 // stale trackpad swipes and controller samples until wake.
                 #[cfg(target_os = "tvos")]
-                if state.backgrounded.load(Ordering::SeqCst)
-                    && queued_event::discard_tv_sample(&ev)
+                if state.backgrounded.load(Ordering::SeqCst) && queued_event::discard_tv_sample(&ev)
                 {
                     return SDL_APP_CONTINUE;
                 }
@@ -1185,7 +1185,6 @@ fn init_app_inner(
     launcher.launch_monitors = true;
     launcher.client_commands = nightjar_desktop_media::client_commands::offered();
     launcher.favourites = store.favourites();
-    launcher.steam_stars_off = store.steam_stars_off();
     launcher.hidden_games = store.hidden_games();
     launcher.system_languages = sdl::preferred_languages();
     startup::configure_display_tearing(window, renderer, &mut launcher, display);

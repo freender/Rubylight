@@ -4,7 +4,6 @@ use super::*;
 use crate::config::Favourite;
 use crate::ui::stage::{self, Line};
 use egui::style::ScrollAnimation;
-use rubylight_native_api::library::Game;
 use std::borrow::Cow;
 
 /// How long one screen takes to slide to the other.
@@ -120,6 +119,10 @@ pub(super) fn art_on_top(ui: &mut Ui, game: Id, picture: Picture, place: Rect, d
     transition::stands(&ctx, from.to_here(ui));
 }
 
+/// What a press on one of Steam's favourites says.
+pub(in crate::ui) const CHANGED_IN_STEAM: &str =
+    en("Steam keeps this favourite. Change it in Steam on your PC.");
+
 /// Where a game's buttons stand, and how far those beside Play and the word under it are there.
 pub(in crate::ui) struct Seats {
     pub play: Rect,
@@ -206,22 +209,26 @@ impl Launcher {
     /// The favourites to show, never to save.
     pub(in crate::ui) fn stars(&self, sources: &[Source<'_>]) -> Cow<'_, [Favourite]> {
         if self.takes_steam_stars() {
-            console::with_steam(sources, &self.favourites, &self.steam_stars_off)
+            console::with_steam(sources, &self.favourites)
         } else {
             Cow::Borrowed(&self.favourites)
         }
     }
 
-    pub(in crate::ui) fn is_starred(&self, source: &Source<'_>, game: &Game) -> bool {
-        console::is_starred(source, game, &self.favourites)
-            || self.takes_steam_stars()
-                && console::in_steam(source, game)
-                && !console::is_starred(source, game, &self.steam_stars_off)
+    /// The games of Steam's favourites here, by PC and app.
+    pub(super) fn steams(&self, sources: &[Source<'_>]) -> Vec<(u64, u32)> {
+        let sources = sources.iter().filter(|_| self.takes_steam_stars());
+        let games = sources.flat_map(|source| {
+            let games = source.library.iter().flat_map(|library| &library.games);
+            let games = games.filter(|game| console::in_steam(source, game));
+            games.map(|game| (source.id, game.app_id))
+        });
+        games.collect()
     }
 
-    /// Stars a game or takes its star, as [`Command::ToggleFavourite`] asks.
-    pub fn toggle_star(&mut self, star: Favourite, hosts: &[Host]) {
-        let in_steam = self.takes_steam_stars()
+    /// Whether `star` is one of Steam's favourites here, which only Steam changes.
+    pub(in crate::ui) fn of_steam(&self, star: &Favourite, hosts: &[Host]) -> bool {
+        self.takes_steam_stars()
             && hosts
                 .iter()
                 .filter(|host| host.record.unique_id == star.host)
@@ -231,15 +238,18 @@ impl Launcher {
                     games.any(|game| {
                         console::in_steam(&source, game)
                             && console::favourite_of(&source, game)
-                                .is_some_and(|of| of.same_game(&star))
+                                .is_some_and(|of| of.same_game(star))
                     })
-                });
-        nightjar_policy::console::steam_stars::toggle(
-            &mut self.favourites,
-            &mut self.steam_stars_off,
-            star,
-            in_steam,
-        );
+                })
+    }
+
+    /// Stars a game or takes its star, as [`Command::ToggleFavourite`] asks. Steam's stay as they are.
+    pub fn toggle_star(&mut self, star: Favourite, hosts: &[Host]) {
+        if self.of_steam(&star, hosts) {
+            self.toast(tr(CHANGED_IN_STEAM));
+        } else {
+            crate::config::toggle_favourite(&mut self.favourites, star);
+        }
     }
 
     /// Your games for the Top Shelf, the PC and the app of each, or none where it has the last played ones.
@@ -387,7 +397,7 @@ impl Launcher {
                 for entry in &entries[grid.row(line, count)] {
                     let mut item = CoverItem::of(entry, format!("{GAME}{}", entry.key));
                     item.star = star_of(stars, &entry.key);
-                    item.starred = item.star.is_some();
+                    item.mark = mark_of(stars, &entry.key);
                     here |= self.focused_key.as_ref() == Some(&item.key);
                     self.game_cover(ui, view, &item, caption(line), grid.width, false, commands);
                     here |= self.focused_key.as_ref() == Some(&item.key);
@@ -438,14 +448,7 @@ impl Launcher {
         let (host, of) = cover.map_or((item.host, item.app), |c| (c.host, c.app));
         let id = Id::unique(("card-in", host, of, stand_in));
         let response = wide_card(
-            ui,
-            &item.key,
-            id,
-            item.title,
-            art,
-            item.badge,
-            item.starred,
-            width,
+            ui, &item.key, id, item.title, art, item.badge, item.mark, width,
         );
         if ui.is_rect_visible(response.rect) {
             if let Some(version) = asked {
@@ -609,7 +612,7 @@ impl Launcher {
         if !live && shown <= 0.0 {
             return true;
         }
-        let (mut has_monitor, mut has_quit) = (false, false);
+        let (mut has_monitor, mut has_quit, mut steams) = (false, false, false);
         ui.scope(|ui| {
             ui.multiply_opacity(shown);
             let side = |n: f32| seats.side(n);
@@ -638,26 +641,41 @@ impl Launcher {
             ui.multiply_opacity(seats.sides);
             let live = live && seats.sides > 0.3;
             let star = console::favourite_of(source, game);
-            let starred = self.is_starred(source, game);
+            let starred = console::is_starred(source, game, &self.favourites);
+            steams = star
+                .as_ref()
+                .is_some_and(|star| self.of_steam(star, &view.hosts.list));
             let does = if starred {
                 en("Remove from favourites")
             } else {
                 en("Add to favourites")
             };
-            let face = Round::quiet(if starred { Icon::StarOn } else { Icon::Star }, tr(does));
-            let id = Id::unique("hero-star");
-            let button = disc(ui, side(-1.0), id, face, star.is_some(), live);
-            self.focus_item(&button, "hero-star", false);
-            if button.has_focus() || button.hovered() {
-                said = (side(-1.0).center().x, tr(does).to_owned());
-            }
-            if button.clicked()
-                && let Some(star) = star
-            {
-                commands.push(Command::ToggleFavourite(star));
-            }
-            if let Some(anchor) = menu_request_going(ui, &button, None, does) {
-                self.open_menu(menu(), anchor, "hero-star".into());
+            if steams {
+                // Only Steam changes it: a mark to see, not a button.
+                let mut mark = Vec::new();
+                covers::steam_star(&mut mark, side(-1.0).center(), 20.0, *ON_SURFACE);
+                ui.painter().extend(mark);
+                ui.interact(side(-1.0), Id::unique("hero-steam-star"), Sense::hover())
+                    .widget_info(|| {
+                        let words = tr("Favourite in Steam");
+                        egui::WidgetInfo::labeled(egui::Role::Label, true, words)
+                    });
+            } else {
+                let face = Round::quiet(if starred { Icon::StarOn } else { Icon::Star }, tr(does));
+                let id = Id::unique("hero-star");
+                let button = disc(ui, side(-1.0), id, face, star.is_some(), live);
+                self.focus_item(&button, "hero-star", false);
+                if button.has_focus() || button.hovered() {
+                    said = (side(-1.0).center().x, tr(does).to_owned());
+                }
+                if button.clicked()
+                    && let Some(star) = star
+                {
+                    commands.push(Command::ToggleFavourite(star));
+                }
+                if let Some(anchor) = menu_request_going(ui, &button, None, does) {
+                    self.open_menu(menu(), anchor, "hero-star".into());
+                }
             }
 
             let face = Round::quiet(Icon::Sliders, tr("Options"));
@@ -754,6 +772,7 @@ impl Launcher {
         let gone = |key: &Option<String>| match key.as_deref() {
             Some(QUIT) => !has_quit,
             Some(MONITOR) => !has_monitor,
+            Some("hero-star") => steams,
             _ => false,
         };
         let lost = match &self.restore_key {
@@ -866,19 +885,31 @@ pub(super) fn heading(ui: &mut Ui, words: &str, count: Option<usize>) {
 }
 
 /// The favourites, each with the game it is in the library.
-pub(super) type Stars<'a> = Vec<(String, &'a crate::config::Favourite)>;
+pub(super) type Stars<'a> = Vec<(String, &'a crate::config::Favourite, StarMark)>;
 
 pub(super) fn starred_games(data: &HomeData) -> Stars<'_> {
     let game = |s: &console::Starred| game_key(data, s.host, s.app_id);
     let starred = data.slices.starred.iter();
-    starred.map(|s| (game(s), &s.favourite)).collect()
+    let mark = |s: &console::Starred| {
+        if data.steams.contains(&(s.host, s.app_id)) {
+            StarMark::Steam
+        } else {
+            StarMark::Own
+        }
+    };
+    starred.map(|s| (game(s), &s.favourite, mark(s))).collect()
+}
+
+fn mark_of(stars: &Stars<'_>, game: &str) -> Option<StarMark> {
+    let of_game = stars.iter().filter(|(of, ..)| of == game);
+    of_game.map(|(.., mark)| *mark).max()
 }
 
 fn star_of<'a>(stars: &Stars<'a>, game: &str) -> Option<&'a crate::config::Favourite> {
     stars
         .iter()
-        .find(|(of, _)| of == game)
-        .map(|(_, star)| *star)
+        .find(|(of, ..)| of == game)
+        .map(|(_, star, _)| *star)
 }
 
 /// What a game is known by here, the same for every copy of it.
@@ -926,9 +957,9 @@ pub(super) fn my_games<'a>(data: &'a HomeData, stars: &Stars<'a>) -> Vec<CoverIt
             this_copy: true,
             badge: badge.unwrap_or_else(|| entry.map_or(Badge::None, badge_of)),
             key: format!("{MINE}{game}"),
-            game,
             star,
-            starred: star.is_some(),
+            mark: mark_of(stars, &game),
+            game,
         });
     }
     // Nothing played and no favourites yet: the library's own start.

@@ -356,6 +356,8 @@ pub enum GameAction {
     End,
     Star,
     Unstar,
+    /// A favourite in Steam, which only Steam changes.
+    InSteam,
     /// Off Home and All games on this device.
     Hide,
     Unhide,
@@ -382,6 +384,7 @@ impl GameAction {
             Self::End => (Icon::Power, en("Quit game")),
             Self::Star => (Icon::Star, en("Add to favourites")),
             Self::Unstar => (Icon::StarOff, en("Remove from favourites")),
+            Self::InSteam => (Icon::StarOn, en("Favourite in Steam")),
             Self::Hide => (Icon::EyeOff, en("Hide game")),
             Self::Unhide => (Icon::Eye, en("Show game")),
             Self::Settings => (Icon::Sliders, en("Game settings")),
@@ -803,7 +806,10 @@ impl Launcher {
             (GameAction::Open, GameTarget::Library { app, .. }) => {
                 self.open(Screen::Game { host: id, app })
             }
-            (GameAction::Star | GameAction::Unstar, GameTarget::Library { app, .. }) => {
+            (
+                GameAction::Star | GameAction::Unstar | GameAction::InSteam,
+                GameTarget::Library { app, .. },
+            ) => {
                 let sources: Vec<Source> = std::iter::once(Source::of(host)).collect();
                 // From the library, else the stored star of a favourite whose library is not known.
                 let star = console::favourite_for(&sources, id, app)
@@ -846,7 +852,7 @@ impl Launcher {
                 }
             }
             (
-                GameAction::Open | GameAction::Star | GameAction::Unstar,
+                GameAction::Open | GameAction::Star | GameAction::Unstar | GameAction::InSteam,
                 GameTarget::Classic { .. },
             ) => {}
             // The caller has every PC's library, which a title's copies take.

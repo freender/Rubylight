@@ -2664,7 +2664,7 @@ fn the_bar_stays_on_pages_beside_showcase() {
 }
 
 /// Puts what stands at `n` of the row in Steam's favourites, as its PC says it. Its name in the row.
-fn steam_favourite(f: &mut Frames, n: usize) -> String {
+pub(super) fn steam_favourite(f: &mut Frames, n: usize) -> String {
     let key = f.l.slides_order[n].clone();
     let sources: Vec<_> = f.hosts.list.iter().map(console::Source::of).collect();
     let library = f.l.library.get(&sources, &[]);
@@ -2703,7 +2703,7 @@ fn steams_favourites_stand_with_the_starred_games() {
     let plain = f.l.slides_order.clone();
     let steam = steam_favourite(&mut f, 4);
     assert_eq!(f.l.slides_order[..2], [plain[0].clone(), steam.clone()]);
-    assert!(f.l.favourites.is_empty() && f.l.steam_stars_off.is_empty());
+    assert!(f.l.favourites.is_empty());
     shoot_page(&mut f, "steam-favourite");
 
     // The PC cannot read them for a while.
@@ -2718,38 +2718,43 @@ fn steams_favourites_stand_with_the_starred_games() {
     assert_eq!(f.l.slides_order, plain);
 }
 
-/// Taking the star off one of Steam's is for this device, and lasts. A star brings it back.
+/// One of Steam's favourites changes in Steam alone: its menu says so, and neither that nor Delete does a thing.
 #[test]
-fn a_steam_favourite_loses_its_star_here_only() {
+fn a_steam_favourite_is_changed_in_steam_only() {
     let mut f = sliding_home(true);
     go(&mut f, Key::ArrowDown);
-    let plain = f.l.slides_order.clone();
     let steam = steam_favourite(&mut f, 4);
+    let order = f.l.slides_order.clone();
     while f.l.focused_key.as_deref() != Some(&steam) {
-        go(&mut f, Key::ArrowRight);
-        if f.l.focused_key.as_deref() == plain.last().map(String::as_str) {
-            break;
-        }
+        assert_ne!(go(&mut f, Key::ArrowRight), *order.last().unwrap());
     }
     holds_focus(&f, &steam);
-    let said = f.hosts.list[0].native.collections.clone();
+    // Beside its Play stands no button for it.
+    assert_eq!(go(&mut f, Key::ArrowUp), "hero-play");
+    assert_eq!(go(&mut f, Key::ArrowLeft), "hero-play");
+    assert!(f.ctx.read_response(Id::unique("hero-star")).is_none());
+    shoot_page(&mut f, "steam-favourite-top");
+    assert_eq!(go(&mut f, Key::ArrowDown), steam);
     press_star(&mut f, Key::Delete);
-    assert_eq!(f.l.slides_order, plain);
-    holds_focus(&f, &steam);
+    assert!(f.l.toast.take().is_some());
+    f.press(Key::F2);
+    settled(&mut f);
+    assert!(shows(&f, "Favourite in Steam"), "{:?}", f.drawn);
+    assert!(!shows(&f, "Remove from favourites") && !shows(&f, "Add to favourites"));
+    shoot_page(&mut f, "steam-favourite-menu");
+    f.press(Key::ArrowDown);
+    press_star(&mut f, Key::Enter);
+    let said = f.l.toast.as_ref().expect("a word on it");
+    assert!(said.0.contains("in Steam on your PC"), "{}", said.0);
+    shoot_page(&mut f, "steam-favourite-said");
+    assert_eq!(f.l.slides_order, order);
     assert!(f.l.favourites.is_empty());
-    assert_eq!(f.l.steam_stars_off.len(), 1);
-    assert_eq!(f.hosts.list[0].native.collections, said);
-
-    star_from_menu(&mut f);
-    assert_eq!(f.l.slides_order[1], steam);
-    assert!(f.l.favourites.is_empty() && f.l.steam_stars_off.is_empty());
 
     // With the switch off a star is this device's own, as ever.
     f.l.settings.steam_favourites = false;
     settled(&mut f);
     star_from_menu(&mut f);
     assert_eq!(f.l.favourites.len(), 1);
-    assert!(f.l.steam_stars_off.is_empty());
     assert_eq!(f.l.slides_order[1], steam);
 }
 

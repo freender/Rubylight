@@ -441,7 +441,7 @@ impl Launcher {
         let room = placed.actions;
         let height = Size::STAGE.height;
         let star = console::favourite_of(source, game);
-        let starred = self.is_starred(source, game);
+        let starred = console::is_starred(source, game, &self.favourites);
         let star_does = if starred {
             en("Remove from favourites")
         } else {

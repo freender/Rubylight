@@ -37,6 +37,8 @@ pub(super) struct HomeData {
     pub library: std::rc::Rc<console::Merged>,
     pub slices: std::rc::Rc<console::HomeSlices>,
     pub hero: Option<Hero>,
+    /// Steam's favourites, by PC and app.
+    pub steams: Vec<(u64, u32)>,
 }
 
 impl HomeData {
@@ -61,6 +63,7 @@ impl HomeData {
             library,
             slices,
             hero,
+            steams: launcher.steams(sources),
         }
     }
 
@@ -316,6 +319,7 @@ impl Launcher {
             library,
             slices,
             hero,
+            ..
         } = data;
         let ctx = ui.ctx().clone();
         let entries = library.shown();
@@ -355,7 +359,7 @@ impl Launcher {
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
                     star: None,
-                    starred: false,
+                    mark: None,
                 }
             })
             .collect();
@@ -375,7 +379,7 @@ impl Launcher {
                     game: entry.map_or_else(|| key.clone(), |e| e.key.clone()),
                     key,
                     star: Some(&item.favourite),
-                    starred: false,
+                    mark: None,
                 }
             })
             .collect();
@@ -647,9 +651,9 @@ impl Launcher {
             request_listed_cover(ui, view, host, app, own, commands);
         }
         let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
-        if item.starred && ui.is_rect_visible(image) {
+        if let Some(mark) = item.mark.filter(|_| ui.is_rect_visible(image)) {
             let mut star = Vec::new();
-            star_mark(&mut star, shown_rect(ui.ctx(), &response, image));
+            star_mark(&mut star, shown_rect(ui.ctx(), &response, image), mark);
             ui.painter().extend(star);
         }
         self.card_answers(ui, item, &response, image, first, commands)
@@ -768,8 +772,8 @@ pub(super) struct CoverItem<'a> {
     pub game: String,
     /// The favourite it stands for on the favourites' shelf or a Home that slides, where Delete takes the star off.
     pub star: Option<&'a crate::config::Favourite>,
-    /// Whether its picture shows a star. The favourites' own shelf needs none.
-    pub starred: bool,
+    /// The star on its picture. The favourites' own shelf needs none.
+    pub mark: Option<StarMark>,
 }
 
 impl<'a> CoverItem<'a> {
@@ -785,7 +789,7 @@ impl<'a> CoverItem<'a> {
             key,
             game: entry.key.clone(),
             star: None,
-            starred: false,
+            mark: None,
         }
     }
 

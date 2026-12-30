@@ -317,12 +317,46 @@ pub(super) fn running_dot(out: &mut Vec<Shape>, cover: Rect) {
     out.push(Shape::circle_filled(center, 4.5, green));
 }
 
-/// A favourite's star on a dark disc at the picture's bottom end.
-pub(super) fn star_mark(out: &mut Vec<Shape>, picture: Rect) {
-    let center = picture.right_bottom() - Vec2::splat(STAR_INSET + STAR_SIZE / 2.0);
-    out.push(Shape::circle_filled(center, STAR_SIZE / 2.0, SCRIM));
-    let glyph = Rect::from_center_size(center, Vec2::splat(14.0));
-    out.extend(icons::shapes(Icon::StarOn, glyph, Color32::WHITE));
+/// Whose favourite a game is: a star of this device, or Steam's, which only Steam changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum StarMark {
+    Own,
+    Steam,
+}
+
+impl StarMark {
+    fn width(self) -> f32 {
+        match self {
+            Self::Own => STAR_SIZE,
+            Self::Steam => STAR_SIZE + 22.0,
+        }
+    }
+}
+
+/// A favourite's star on a dark ground at the picture's bottom end, with Steam's logo for one of Steam's.
+pub(super) fn star_mark(out: &mut Vec<Shape>, picture: Rect, mark: StarMark) {
+    let end = picture.right_bottom() - Vec2::splat(STAR_INSET);
+    let ground = Rect::from_min_max(end - vec2(mark.width(), STAR_SIZE), end);
+    out.push(Shape::rect_filled(ground, STAR_SIZE / 2.0, SCRIM));
+    match mark {
+        StarMark::Own => {
+            let glyph = Rect::from_center_size(ground.center(), Vec2::splat(14.0));
+            out.extend(icons::shapes(Icon::StarOn, glyph, Color32::WHITE));
+        }
+        StarMark::Steam => steam_star(out, ground.center(), 14.0, Color32::WHITE),
+    }
+}
+
+/// A star and Steam's logo side by side with their middle `at`, each `size` high.
+pub(super) fn steam_star(out: &mut Vec<Shape>, at: Pos2, size: f32, ink: Color32) {
+    let off = vec2(size / 2.0 + 2.0, 0.0);
+    let place = |at| Rect::from_center_size(at, Vec2::splat(size));
+    out.extend(icons::shapes(Icon::StarOn, place(at - off), ink));
+    out.extend(store_badges::glyph_shapes(
+        place(at + off).expand(1.0),
+        store_badges::StoreKind::Steam,
+        ink,
+    ));
 }
 
 /// A cover outside a grid: a line's thumbnail or a PC's running game. It takes no focus of its own.
@@ -533,7 +567,7 @@ pub(super) fn wide_card(
     name: &str,
     art: Option<&Art>,
     badge: Badge,
-    starred: bool,
+    mark: Option<StarMark>,
     width: f32,
 ) -> Response {
     /// From the card's edges to its words, and how far up the shade under them reaches.
@@ -560,8 +594,8 @@ pub(super) fn wide_card(
     let stops = [(1.0 - SHADE, Color32::TRANSPARENT), (1.0, foot)];
     let shade = glass::gradient(shown, 180.0, &stops);
     glass::shaded(&mut shapes, &ctx, shown, r, &[1.0 - SHADE], &shade);
-    if starred {
-        star_mark(&mut shapes, shown);
+    if let Some(mark) = mark {
+        star_mark(&mut shapes, shown, mark);
     }
     pointed_at(&mut shapes, &ctx, shown, r, &feel);
     ui.painter().extend(shapes);
@@ -570,7 +604,7 @@ pub(super) fn wide_card(
         glass::focus(&mut ring, &ctx, bounds, r, false);
         glass::defer_focused(ui, ring);
     }
-    let star = if starred { STAR_INSET + STAR_SIZE } else { 0.0 };
+    let star = mark.map_or(0.0, |mark| STAR_INSET + mark.width());
     let room = width - 2.0 * INSET - star;
     let words = badge.words();
     let lines = 1.0 + f32::from(u8::from(words.is_some()));

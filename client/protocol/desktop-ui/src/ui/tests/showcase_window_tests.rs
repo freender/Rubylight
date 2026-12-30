@@ -111,6 +111,21 @@ fn its_first_screen_fits_every_window() {
     }
 }
 
+/// The mark of one of Steam's favourites stands where the star's button is for others, in every window.
+#[test]
+fn a_steam_favourite_has_its_mark_beside_play() {
+    for (name, size, phone) in WINDOWS {
+        let mut f = showcase(size, phone);
+        let star = rect(&f, "hero-star");
+        super::hero_stage_tests::steam_favourite(&mut f, 0);
+        super::hero_stage_tests::steam_favourite(&mut f, 1);
+        rest(&mut f);
+        assert_eq!(rect(&f, "hero-steam-star"), star, "{name}");
+        assert!(f.ctx.read_response(Id::unique("hero-star")).is_none());
+        shoot(&mut f, &format!("steam-{name}"));
+    }
+}
+
 /// A wheel or a finger goes on to the games and back to Play.
 #[test]
 fn it_scrolls_without_the_focus() {
