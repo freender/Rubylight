@@ -189,10 +189,16 @@ pub(super) fn measure(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
 
 /// Whether Home offers split screen: on a computer (`split_screen::OFFERED`, and not in the LG TV app,
 /// which has one stream), with a paired PC for each side.
-fn splits_screen(tv: bool, view: &View<'_>) -> bool {
+fn splits_screen(launcher: &Launcher, view: &View<'_>) -> bool {
     super::split_screen::OFFERED
-        && !tv
-        && view.hosts.list.iter().filter(|h| h.paired()).count() >= 2
+        && !launcher.tv
+        && view
+            .hosts
+            .list
+            .iter()
+            .filter(|h| h.paired() && launcher.in_library(h))
+            .nth(1)
+            .is_some()
 }
 
 /// The layer of the bar over every page.
@@ -398,7 +404,7 @@ impl Launcher {
             rect
         });
         let search = square(end, bar);
-        let split = splits_screen(self.tv, view);
+        let split = splits_screen(self, view);
         let split_w = if split { GAP + bar.height() } else { 0.0 };
         let views = self.showcase_shows();
         let view_w = if views { GAP + bar.height() } else { 0.0 };
@@ -494,7 +500,7 @@ impl Launcher {
             },
             // Split screen, and Showcase's View.
             split: f32::from(
-                u8::from(splits_screen(self.tv, view)) + u8::from(self.showcase_shows()),
+                u8::from(splits_screen(self, view)) + u8::from(self.showcase_shows()),
             ) * (GAP + bar.height()),
             tools: if quiet > 0.0 {
                 GAP / 2.0 + quiet * BACK_SIZE - ICON_OVERHANG
@@ -613,7 +619,7 @@ impl Launcher {
         if quit.is_some() || help.is_some() {
             end -= GAP / 2.0;
         }
-        let split = splits_screen(self.tv, view).then(|| {
+        let split = splits_screen(self, view).then(|| {
             let rect = square(end, bar);
             end = rect.left() - GAP;
             rect

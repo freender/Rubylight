@@ -101,6 +101,10 @@
     <string name="applist_menu_cancel">Annuler</string>
     <string name="applist_menu_details">Voir les détails</string>
     <string name="applist_menu_scut">Créer un raccourci</string>
+    <string name="hide_device">Masquer l’appareil</string>
+    <string name="unhide_device">Réafficher l’appareil</string>
+    <string name="show_hidden_devices">Afficher les appareils masqués (%1$d)</string>
+    <string name="show_fewer_devices">Afficher moins (%1$d)</string>
     <string name="applist_menu_hide_app">Masquer le jeu</string>
     <string name="applist_quit_app">Fermeture de</string>
     <string name="applist_quit_success">Application fermée</string>
@@ -1212,4 +1216,6 @@
     <string name="custom_decoder_flags_dropped_notice">Le décodeur a refusé vos indicateurs personnalisés ; Nightjar a donc démarré sans eux.</string>
     <string name="perf_overlay_custom_decoder_flags">Indicateurs de décodeur personnalisés : %1$s</string>
     <string name="perf_overlay_custom_decoder_flags_dropped">Indicateurs de décodeur personnalisés : ignorés (refusés par le décodeur)</string>
+    <string name="title_hdr_window_color_mode">Mode de couleur HDR de la fenêtre</string>
+    <string name="summary_hdr_window_color_mode">Demande à Android 14+ une fenêtre HDR pendant le streaming HDR ; peut augmenter la charge de composition GPU ou modifier la luminosité des superpositions. Laissez désactivé sauf si le HDR paraît délavé ou sombre.</string>
 </resources>

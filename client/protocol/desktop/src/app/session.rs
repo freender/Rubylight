@@ -840,6 +840,9 @@ impl App {
         if !local_video {
             self.keep_tip_stream(&mut streaming);
         }
+        if std::mem::take(&mut streaming.sound_unsaved) {
+            self.save_hosts();
+        }
         // Whatever Home said was about the streams before this one.
         self.launcher.tip = None;
         let http_port = streaming.http_port();
@@ -1616,6 +1619,9 @@ impl App {
         let Some((streaming, _)) = self.streaming.as_mut() else {
             return;
         };
+        if let Some(host) = self.hosts.get_mut(streaming.host_id) {
+            streaming.keep_sound_memory(&mut host.record);
+        }
         streaming.pump();
         if let Some(host) = self.hosts.get(streaming.host_id) {
             self.overlay.session_snapshot.update(host);
@@ -3430,11 +3436,13 @@ impl App {
         ) {
             return;
         }
+        if let Some(page) = control_center::wheel_page(id) {
+            s.toggle_menu(self.window, &mut self.pads);
+            self.overlay.menu.page = page;
+            s.needs_redraw = true;
+            return;
+        }
         match id {
-            "shortcuts" => {
-                s.toggle_menu(self.window, &mut self.pads);
-                self.overlay.menu.page = stream_menu::Page::Shortcuts;
-            }
             "bitrate" => {
                 s.toggle_menu(self.window, &mut self.pads);
                 self.overlay.menu.tune(&self.gui.ctx);

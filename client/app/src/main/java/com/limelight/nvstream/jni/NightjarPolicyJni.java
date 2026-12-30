@@ -287,6 +287,9 @@ public final class NightjarPolicyJni {
     public static native int exitCodeAfterSilence(String reason);
     public static native boolean exitRefusedInHandshake(String stage);
 
+    /** Whether a copy that may also hold a picture goes as its text (nightjar-policy clipboard.rs); null does not. */
+    public static native boolean clipboardGoesAsText(String text);
+
     public static native int inputOnlyMode(boolean anyHostEnabled, boolean remoteSessionTiles, boolean hostListsInputOnly);
     public static native int inputOnlySmallStreamBlocker(boolean paired, long permission);
 
@@ -446,15 +449,9 @@ public final class NightjarPolicyJni {
             int colorRangeCode, int rawColorRange, boolean hasColorAspects);
     public static native boolean fullRangeCanUseVulkanSdk(int sdkInt);
 
-    public static native boolean videoRendererNeedsVulkanProbe(
-            boolean vulkanPreferred, boolean pyroWave, int sdkInt, boolean packed444,
-            boolean frameWarp);
     public static native boolean videoRendererNeedsVulkanProbeWithLut(
             boolean vulkanPreferred, boolean pyroWave, int sdkInt, boolean packed444,
             boolean frameWarp, boolean upscalingOn, boolean hdrOrTenBit, boolean colorLut);
-    public static native int videoRendererChoose(
-            boolean vulkanPreferred, boolean pyroWave, int sdkInt, boolean vulkanSupported,
-            boolean packed444, boolean upscalingOn, boolean frameWarp, boolean hdrOrTenBit);
     public static native int videoRendererChooseWithLut(
             boolean vulkanPreferred, boolean pyroWave, int sdkInt, boolean vulkanSupported,
             boolean packed444, boolean upscalingOn, boolean frameWarp, boolean hdrOrTenBit,

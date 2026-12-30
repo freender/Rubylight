@@ -205,9 +205,13 @@ pub(super) struct RateFields {
 /// looked the same at 60 Mbps as at 5, blurred, and 97 % of what it wrote was padding. With 4 that
 /// still happened to a page of text at some bitrates (Intel's Linux driver, Gen 9.5, December
 /// 2026). HEVC lost next to nothing.
+///
+/// AV1 gets 5 as well since the same happened to it with 2: moving video at 1560x720 and 120 fps
+/// stayed blurred at 13 and at 31 Mbps, with 5 and 14 Mbps of picture (Arc B580, December 2026). A
+/// video slower than the stream needs the share of the repeated pictures between its own.
 fn buffered_pictures(coded: &Negotiated, stream_preset: &str) -> u64 {
     match stream_preset {
-        _ if coded.codec == 0 => 5,
+        _ if matches!(coded.codec, 0 | 2) => 5,
         "lowest_latency" => 1,
         "reference" => 5,
         _ => 2,
@@ -682,6 +686,41 @@ mod tests {
     }
 
     #[test]
+    fn phone_stream_keeps_the_crop_and_uses_the_video_budget_at_120_hz() -> Result<()> {
+        for (codec, kbps, buffer) in [(1, 12_588, 28), (2, 30_988, 165)] {
+            let coded = Negotiated {
+                width: 1560,
+                height: 720,
+                fps: 120,
+                ..stream(codec, false, false, 0)
+            };
+            let param = video_param(&coded, kbps, "balanced", Memory::Card)?;
+            assert_eq!(
+                validate_param(&param, &coded, kbps, "balanced", Memory::Card)?,
+                kbps
+            );
+            // SAFETY: video_param populated the progressive CBR encoding members.
+            unsafe {
+                let mfx = param.__bindgen_anon_1.mfx;
+                let frame = mfx.FrameInfo;
+                let size = frame.__bindgen_anon_1.__bindgen_anon_1;
+                let enc = mfx.__bindgen_anon_1.__bindgen_anon_1;
+                assert_eq!(
+                    (size.Width, size.Height, size.CropW, size.CropH),
+                    (1568, 720, 1560, 720)
+                );
+                assert_eq!((frame.FrameRateExtN, frame.FrameRateExtD), (120_000, 1000));
+                assert_eq!(
+                    (enc.BufferSizeInKB, enc.__bindgen_anon_1.InitialDelayInKB),
+                    (buffer, buffer / 2)
+                );
+                assert_eq!((mfx.CodecLevel, mfx.LowPower), (0, 0));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rate_fields_scale_high_bitrates_inside_16_bit_fields() {
         let hevc = stream(1, false, false, 0);
         let low = rate_fields(&hevc, 20_000, "balanced");
@@ -722,7 +761,7 @@ mod tests {
     /// With two pictures the encoder filled most of the bitrate with padding, and with less than its
     /// coarsest keyframe needs it stood still. Each new encoder of a stream works its buffer out anew.
     #[test]
-    fn h264_gets_the_buffer_its_encoder_needs_and_other_codecs_keep_theirs() {
+    fn h264_and_av1_get_the_buffer_their_encoder_needs_and_hevc_keeps_its_own() {
         for (codec, (width, height), fps, kbps, buffers) in [
             // lowest_latency, balanced, workstation, reference
             (0, (1920, 1080), 60, 20_000, [210; 4]),
@@ -736,7 +775,7 @@ mod tests {
             (0, (3840, 2160), 60, 80_000, [836; 4]),
             (1, (1920, 1080), 60, 20_000, [42, 84, 84, 210]),
             (1, (1920, 1080), 60, 3_000, [7, 14, 14, 35]),
-            (2, (3840, 2160), 60, 8_600, [18, 36, 36, 90]),
+            (2, (3840, 2160), 60, 8_600, [90; 4]),
         ] {
             let coded = Negotiated {
                 width,

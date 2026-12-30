@@ -440,6 +440,51 @@ pub(in crate::ui) use view::{simple_hdr_name, simple_smoothness_name};
 use widgets::banner;
 use widgets::{ListPlace, notice};
 
+/// Up from the topmost of an open iPhone Duo's rows in view goes to the row above it that has scrolled
+/// beneath the top bar: the bar would be nearer. `from` had the focus as the frame began with that key: a
+/// number field takes the key out of the input though the focus still moves, and a row may have moved the
+/// focus itself.
+fn up_the_rows(ui: &Ui, rows: Rect, from: Option<Id>) {
+    let Some(id) = from.filter(|&id| ui.memory(|m| m.has_focus(id))) else {
+        return;
+    };
+    if egui::Popup::is_any_open(ui.ctx()) {
+        return;
+    }
+    let bar_end = ui.clip_rect().top() + frame::page_top(ui.ctx());
+    let above = ui.ctx().viewport(|v| {
+        let drawn = &v.prev_pass.widgets;
+        let in_rows = |r: Rect| r.center().x >= rows.left();
+        let from = drawn
+            .get(id)
+            .filter(|w| w.layer_id == ui.layer_id() && in_rows(w.rect))?;
+        let above = || {
+            drawn.get_layer(from.layer_id).filter(|w| {
+                w.enabled
+                    && w.sense.is_focusable()
+                    && w.rect.is_positive()
+                    && in_rows(w.rect)
+                    && w.rect.max.y <= from.rect.min.y
+            })
+        };
+        let nearest = above().max_by(|a, b| a.rect.center().y.total_cmp(&b.rect.center().y))?;
+        let aside = |r: Rect| (r.center().x - from.rect.center().x).abs();
+        let next = above()
+            .filter(|w| w.rect.y_range().contains(nearest.rect.center().y))
+            .min_by(|a, b| aside(a.rect).total_cmp(&aside(b.rect)))?;
+        // One in view right above is egui's to find.
+        let right_above = next.rect.x_range().intersection(from.rect.x_range()).span() > 0.0;
+        (next.rect.min.y < bar_end || !right_above).then_some(next.id)
+    });
+    if let Some(above) = above {
+        ui.memory_mut(|m| {
+            m.request_focus(above);
+            m.move_focus(egui::FocusDirection::None);
+        });
+        ui.ctx().request_repaint();
+    }
+}
+
 /// A title's line in the page heads' type, a little smaller where `width` is short of it.
 fn title_line(ui: &Ui, words: &str, width: f32) -> std::sync::Arc<egui::Galley> {
     let wanted = chrome::measure(ui, words, bold(text::LARGE_TITLE));
@@ -550,6 +595,98 @@ pub(super) fn run_gpu_probe(
             .request_repaint_after(std::time::Duration::from_millis(200));
     }
     probe.and_then(Result::err)
+}
+
+/// Whether `id` is a button with nothing the remote can go to left of it in its row, among `rows`.
+fn first_of_row(ui: &Ui, id: Id, rows: Rect) -> bool {
+    ui.ctx().viewport(|v| {
+        let drawn = &v.prev_pass.widgets;
+        let Some(from) = drawn.get(id).filter(|w| !w.sense.senses_drag()) else {
+            return false;
+        };
+        !drawn.get_layer(from.layer_id).any(|w| {
+            w.id != id
+                && w.enabled
+                && w.sense.is_focusable()
+                && w.rect.is_positive()
+                && w.rect.min.x < from.rect.min.x
+                && rows.x_range().contains(w.rect.center().x)
+                && w.rect.y_range().intersection(from.rect.y_range()).span() > 0.0
+        })
+    })
+}
+
+/// Down from the last of the rows or of the section list stays there: a TV's focus would cross over to the
+/// other column, which is always in view beside it.
+fn end_of_column(ui: &Ui, rows: Rect) {
+    if egui::Popup::is_any_open(ui.ctx()) {
+        return;
+    }
+    let Some(id) = ui.memory(|m| m.focused()) else {
+        return;
+    };
+    let last = ui.ctx().viewport(|v| {
+        let drawn = &v.prev_pass.widgets;
+        let Some(from) = drawn.get(id).filter(|w| w.layer_id == ui.layer_id()) else {
+            return false;
+        };
+        let in_rows = |r: Rect| r.center().x >= rows.left();
+        !drawn.get_layer(from.layer_id).any(|w| {
+            w.enabled
+                && w.sense.is_focusable()
+                && w.rect.is_positive()
+                && in_rows(w.rect) == in_rows(from.rect)
+                && w.rect.center().y > from.rect.center().y + 1.0
+                && w.rect.max.y > from.rect.max.y
+        })
+    });
+    if last
+        && ui
+            .ctx()
+            .input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowDown))
+    {
+        ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    }
+}
+
+/// Up in the section list goes to what stands above in it, also where that has scrolled out of sight: the
+/// top bar would be nearer.
+fn up_the_list(ui: &Ui, rows: Rect) {
+    if egui::Popup::is_any_open(ui.ctx()) {
+        return;
+    }
+    let Some(id) = ui.memory(|m| m.focused()) else {
+        return;
+    };
+    let above = ui.ctx().viewport(|v| {
+        let drawn = &v.prev_pass.widgets;
+        let in_list = |r: Rect| r.center().x < rows.left();
+        let from = drawn.get(id).filter(|w| {
+            w.layer_id == ui.layer_id() && in_list(w.rect) && !w.sense.senses_drag()
+        })?;
+        drawn
+            .get_layer(from.layer_id)
+            .filter(|w| {
+                w.enabled
+                    && w.sense.is_focusable()
+                    && w.rect.is_positive()
+                    && in_list(w.rect)
+                    && w.rect.center().y < from.rect.center().y - 1.0
+            })
+            .max_by(|a, b| a.rect.center().y.total_cmp(&b.rect.center().y))
+            .map(|w| w.id)
+    });
+    if let Some(above) = above
+        && ui
+            .ctx()
+            .input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowUp))
+    {
+        ui.memory_mut(|m| {
+            m.request_focus(above);
+            m.move_focus(egui::FocusDirection::None);
+        });
+        ui.ctx().request_repaint();
+    }
 }
 
 impl Launcher {
@@ -754,8 +891,9 @@ impl Launcher {
     }
 
     /// What scrolls on a settings page. The side list stays in its place below the chrome while the
-    /// rows go by, for as long as the window has the room for all of it. On an open iPhone Duo it always
-    /// stays and scrolls by itself (`own_scroll`): each half of the screen follows the finger on it.
+    /// rows go by, for as long as the window has the room for all of it. On an open iPhone Duo and an Apple
+    /// TV it always stays and scrolls by itself (`own_scroll`): each half of a Duo follows the finger on it,
+    /// and the remote finds the open section where it was left.
     fn settings_body(
         &mut self,
         ui: &mut Ui,
@@ -772,6 +910,8 @@ impl Launcher {
             self.header(ui, view, commands);
         }
         let fold = safe_area::duo_column_gap(ui.ctx(), ui.ctx().content_rect());
+        let up = ui.input(|i| i.modifiers.is_none() && i.key_pressed(Key::ArrowUp));
+        let up_from = ui.memory(|m| m.focused()).filter(|_| up);
         // An Apple TV lists the sections down the side, as its own Settings does.
         let wide =
             cfg!(target_os = "tvos") || ui.available_width() >= SIDE_LIST_FROM || fold.is_some();
@@ -819,13 +959,14 @@ impl Launcher {
                 Pos2::new(page.left(), top),
                 Pos2::new(list_right, page.bottom()),
             );
+            let own_scroll = fold.is_some() || self.apple_tv;
             let mut add = |side: &mut Ui| {
                 self.settings_search(side);
                 self.customized_switch(side);
                 side.add_space(space::S);
                 self.section_list(side, sections, layered, ListPlace::Side, commands)
             };
-            if fold.is_some() {
+            if own_scroll {
                 // It goes with the page's own name above it. Without one nothing moves it, not even the
                 // page pulled down past its top.
                 let named = page.top() > page_start + 0.5;
@@ -962,7 +1103,14 @@ impl Launcher {
             self.keep_to_values(ui);
             if wide {
                 self.left_to_sections(ui, rows_rect, &entries);
+                if self.apple_tv {
+                    end_of_column(ui, rows_rect);
+                    up_the_list(ui, rows_rect);
+                }
                 self.right_to_rows(ui, &entries);
+            }
+            if fold.is_some() {
+                up_the_rows(ui, rows_rect, up_from);
             }
         }
     }
@@ -1006,6 +1154,11 @@ impl Launcher {
         let beside = view.actions.iter().find(|(action, _)| *action == id);
         if let (Some(from), Some(&(_, value))) = (from, beside)
             && from != value
+            // Of buttons side by side the value is all of them, which takes no focus: it would be gone.
+            && ui
+                .ctx()
+                .read_response(value)
+                .is_some_and(|r| r.sense.is_focusable())
         {
             ui.memory_mut(|m| m.request_focus(value));
             ui.ctx().request_repaint();
@@ -1034,7 +1187,12 @@ impl Launcher {
         }
         let focused = ui.memory(|m| m.focused());
         let rect = |id: Id| ui.ctx().read_response(id).map(|r| r.rect);
-        let in_rows = |id: Id| rect(id).is_some_and(|r| rows.contains(r.center()));
+        // `rows` ends one window below the page's top and scrolls away with it; the rows go on below.
+        let in_rows = |id: Id| {
+            rect(id).is_some_and(|r| {
+                rows.x_range().contains(r.center().x) && r.center().y >= rows.top()
+            })
+        };
         if let Some((from, from_rect)) = self.settings_view.left_from.take() {
             let open = entries
                 .iter()
@@ -1057,6 +1215,21 @@ impl Launcher {
         // Only track unconsumed Left keys: sliders and text fields consume Left for themselves.
         let left = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::ArrowLeft, pressed: true, modifiers, .. } if !modifiers.any())));
         if let Some(from) = focused.filter(|&id| left && in_rows(id)) {
+            // On an Apple TV the focus goes there at once: its ring would show for a frame on the section
+            // that happens to stand on the row's line.
+            if self.apple_tv
+                && first_of_row(ui, from, rows)
+                && let Some(&(_, entry)) = entries
+                    .iter()
+                    .find(|&&(name, _)| name == self.settings_view.section)
+            {
+                ui.memory_mut(|m| {
+                    m.request_focus(entry);
+                    m.move_focus(egui::FocusDirection::None);
+                });
+                ui.ctx().request_repaint();
+                return;
+            }
             self.settings_view.left_from = rect(from).map(|r| (from, r));
             // The frame that corrects the move, even when nothing else asks for one.
             ui.ctx().request_repaint();

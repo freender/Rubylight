@@ -101,6 +101,10 @@
     <string name="applist_menu_cancel">Annulla</string>
     <string name="applist_menu_details">Visualizza dettagli</string>
     <string name="applist_menu_scut">Crea scorciatoia</string>
+    <string name="hide_device">Nascondi dispositivo</string>
+    <string name="unhide_device">Mostra di nuovo il dispositivo</string>
+    <string name="show_hidden_devices">Mostra nascosti (%1$d)</string>
+    <string name="show_fewer_devices">Mostra meno (%1$d)</string>
     <string name="applist_menu_hide_app">Nascondi gioco</string>
     <string name="applist_quit_app">Chiusura</string>
     <string name="applist_quit_success">Chiusura completata</string>
@@ -1212,4 +1216,6 @@
     <string name="custom_decoder_flags_dropped_notice">Il decoder ha rifiutato i flag personalizzati, quindi Nightjar è stato avviato senza di essi.</string>
     <string name="perf_overlay_custom_decoder_flags">Flag decoder personalizzati: %1$s</string>
     <string name="perf_overlay_custom_decoder_flags_dropped">Flag decoder personalizzati: ignorati (rifiutati dal decoder)</string>
+    <string name="title_hdr_window_color_mode">Modalità colore HDR della finestra</string>
+    <string name="summary_hdr_window_color_mode">Richiede ad Android 14+ una finestra HDR durante lo streaming HDR; può aumentare il carico di composizione GPU o influire sulla luminosità degli overlay. Lascia disattivato a meno che l’HDR non appaia slavato o spento.</string>
 </resources>

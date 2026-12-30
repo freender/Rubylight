@@ -101,6 +101,10 @@
     <string name="applist_menu_cancel">Hủy</string>
     <string name="applist_menu_details">Xem chi tiết</string>
     <string name="applist_menu_scut">Tạo lối tắt</string>
+    <string name="hide_device">Ẩn thiết bị</string>
+    <string name="unhide_device">Bỏ ẩn thiết bị</string>
+    <string name="show_hidden_devices">Hiện thiết bị đã ẩn (%1$d)</string>
+    <string name="show_fewer_devices">Hiện ít hơn (%1$d)</string>
     <string name="applist_menu_hide_app">Ẩn trò chơi</string>
     <string name="applist_quit_app">Đang thoát</string>
     <string name="applist_quit_success">Thoát thành công</string>
@@ -1210,4 +1214,6 @@
     <string name="custom_decoder_flags_dropped_notice">Bộ giải mã đã từ chối cờ tùy chỉnh của bạn nên Nightjar đã khởi chạy mà không dùng chúng.</string>
     <string name="perf_overlay_custom_decoder_flags">Cờ bộ giải mã tùy chỉnh: %1$s</string>
     <string name="perf_overlay_custom_decoder_flags_dropped">Cờ bộ giải mã tùy chỉnh: đã bỏ qua (bộ giải mã từ chối)</string>
+    <string name="title_hdr_window_color_mode">Chế độ màu HDR cửa sổ</string>
+    <string name="summary_hdr_window_color_mode">Yêu cầu Android 14+ dùng cửa sổ HDR khi phát HDR; có thể tăng tải ghép hình GPU hoặc ảnh hưởng độ sáng lớp phủ. Hãy để tắt trừ khi HDR bị nhợt nhạt hoặc tối.</string>
 </resources>

@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{capture::Device, encoder::NotOnThisGpu};
 use anyhow::{Context, Result, bail, ensure};
-use butterpollo_media_policy::{rate_change::Settled, rtsp::Negotiated};
+use butterpollo_media_policy::{encoder_padding, rate_change::Settled, rtsp::Negotiated};
 use butterpollo_win_abi::qsv::*;
 use std::{
     mem::zeroed,
@@ -272,8 +272,12 @@ impl Session {
             self.keep_on_card(&device.device)?;
         }
         self.refused = refused;
-        if self.coded.references > 1 && !self.takes_wishes()? {
-            self.coded.references = 1;
+        self.check_reports()?;
+        if self.coded.references > 1 {
+            let mut list = config::reference_list(&Wishes::default());
+            if !self.supports_extension(&raw mut list.Header)? {
+                self.coded.references = 1;
+            }
         }
         let coded = self.coded.clone();
         match self.configure(&coded, bitrate_kbps) {
@@ -291,10 +295,16 @@ impl Session {
         }
     }
 
-    /// Whether the encoder can be told which references to use and keep.
-    fn takes_wishes(&self) -> Result<bool> {
-        let mut list = config::reference_list(&Wishes::default());
-        let mut header = &raw mut list.Header;
+    fn check_reports(&mut self) -> Result<()> {
+        if self.coded.codec == 2 && self.uses_vpl() {
+            let mut report = config::picture_report();
+            self.untold = !self.supports_extension(&raw mut report.Header)?;
+        }
+        Ok(())
+    }
+
+    /// oneVPL Query mode 1 checks support before attaching a per-picture buffer.
+    fn supports_extension(&self, mut header: *mut mfxExtBuffer) -> Result<bool> {
         // SAFETY: plain C structure; zero is every field's "not asked about".
         let mut answer: mfxVideoParam = unsafe { zeroed() };
         answer.__bindgen_anon_1.mfx.CodecId = config::codec_id(self.coded.codec)?;
@@ -387,7 +397,32 @@ impl Session {
                 "Intel Quick Sync did not read the picture on the graphics card"
             );
         }
+        // SAFETY: validate_param checked the progressive CBR encoding members returned by GetVideoParam.
+        let (mfx, enc, size, maximum, delay) = unsafe {
+            let mfx = self.base_param.__bindgen_anon_1.mfx;
+            let enc = mfx.__bindgen_anon_1.__bindgen_anon_1;
+            (
+                mfx,
+                enc,
+                mfx.FrameInfo.__bindgen_anon_1.__bindgen_anon_1,
+                enc.__bindgen_anon_3.MaxKbps,
+                enc.__bindgen_anon_1.InitialDelayInKB,
+            )
+        };
+        let scale = u32::from(mfx.BRCParamMultiplier.max(1));
         tracing::info!(
+            preset = self.stream_preset,
+            profile = mfx.CodecProfile,
+            level = mfx.CodecLevel,
+            low_power = mfx.LowPower,
+            target_usage = enc.TargetUsage,
+            references = enc.NumRefFrame,
+            surface_width = size.Width,
+            surface_height = size.Height,
+            cbr_kbps = self.applied_bitrate_kbps,
+            maximum_kbps = u32::from(maximum) * scale,
+            buffer_kb = u32::from(enc.BufferSizeInKB) * scale,
+            initial_delay_kb = u32::from(delay) * scale,
             pictures = match self.memory() {
                 Memory::Card => "stay on the graphics card",
                 Memory::Main => "go through main memory",
@@ -784,7 +819,12 @@ impl Session {
         let busy_deadline = Instant::now() + BUSY_TIMEOUT;
         let (syncp, told) = loop {
             self.submission.output = self.make_bitstream();
-            let asks = self.coded.codec == 0 && !self.stepped && !self.untold;
+            let asks = !self.untold
+                && match self.coded.codec {
+                    0 => !self.stepped,
+                    2 => !self.repeat && self.usage.sample_due(),
+                    _ => false,
+                };
             if asks {
                 self.ask_quantizer();
             }
@@ -876,13 +916,18 @@ impl Session {
 
         // SAFETY: the completed encode used the original allocation and the
         // checked range lies inside that allocation.
-        let bytes = unsafe {
+        let mut bytes = unsafe {
             let data = self.bitstream.as_mut_ptr().add(start);
             let slice = std::slice::from_raw_parts(data, length);
             crate::frame_pool::copy_with_headroom(slice, headroom)
         };
         let bitrate = self.applied_bitrate_kbps;
+        if self.coded.codec == 2 {
+            let report = told.then_some(&self.submission.told);
+            self.usage.av1(self.repeat, report);
+        }
         let (real, far) = self.usage.picture(&bytes, &self.coded, bitrate);
+        encoder_padding::cut(&mut bytes, real, self.coded.codec);
         if let Some(far) = far {
             tracing::info!(
                 bitrate_kbps = bitrate,
@@ -892,7 +937,7 @@ impl Session {
             );
         }
         self.stall.picture(real, idr, self.repeat, &self.coded);
-        if told {
+        if told && self.coded.codec == 0 {
             let quantizer = self.submission.told.QP;
             self.blur.picture(real, quantizer, self.repeat, &self.coded);
         }

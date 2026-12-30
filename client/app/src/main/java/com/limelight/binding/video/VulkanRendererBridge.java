@@ -11,6 +11,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Java side of the native Vulkan video renderer (app/src/main/jni/vulkan).
+ * Adapted from MoreOrLessSoftware/moonlight-android. Modified 2026-12-30 for
+ * RamazanKara/Rubylight to report persistent HDR dataspace mismatches and remove duplicate latency counters.
  *
  * The decoder renders into {@link #getDecoderSurface()}. Native code imports each decoded
  * frame into Vulkan without a copy, converts and dithers it, and presents it on the output
@@ -392,19 +394,10 @@ public class VulkanRendererBridge {
     }
 
     /**
-     * Notes a frame's network timing as it's handed to the decoder, for the capture latency
-     * statistics and the frame pacing trace, if one is being recorded. hostPtsUs is the
-     * timestamp the frame is queued to the decoder with, which comes back on the decoded image.
-     * All times in microseconds; receive and enqueue times are the engine's session clock. hostProcessingLatency is
-     * the host's, in tenths of a millisecond (0 if the host doesn't report it).
-     */
-    public void noteFrameReceived(long hostPtsUs, long receiveTimeUs, long enqueueTimeUs, char hostProcessingLatency) {
-        noteFrameReceived(hostPtsUs, receiveTimeUs, enqueueTimeUs, 0, hostProcessingLatency, 0);
-    }
-
-    /**
-     * Same as {@link #noteFrameReceived(long, long, long, char)} using the caller's monotonic
-     * {@code receiveTimeNs} to derive {@code sessionNowUs} without an extra MoonBridge JNI call.
+     * Notes network timing for the frame pacing trace as the frame goes to the decoder.
+     * {@code hostPtsUs} comes back on the decoded image. Receive and enqueue times use the
+     * session clock. The monotonic {@code receiveTimeNs} lets us read it without a JNI call.
+     * {@code hostProcessingLatency} is in tenths of a millisecond (0 if unknown).
      * {@code bytes} is the frame's encoded size, 0 when not known: frame generation tells by it which
      * frames the host sent again for a game slower than the stream.
      */
@@ -613,6 +606,16 @@ public class VulkanRendererBridge {
         }
     }
 
+    /** A persistent conflict with the HDR stream on the decoder input to Vulkan or the output window. */
+    boolean hasHdrDataspaceMismatch() {
+        if (!gate.enter()) return false;
+        try {
+            return handle != 0 && nativeHasHdrDataspaceMismatch(handle);
+        } finally {
+            gate.exit();
+        }
+    }
+
     /** Whether it draws Frame Warp: create() was given its table and the renderer could set up its pass. */
     public boolean drawsFrameWarp() {
         if (!gate.enter()) return false;
@@ -752,23 +755,6 @@ public class VulkanRendererBridge {
         if (!gate.enter()) return 0;
         try {
             return handle != 0 ? nativeOutputDomainEpoch(handle) : 0;
-        } finally {
-            gate.exit();
-        }
-    }
-
-    /**
-     * Capture latency since the last call, into out: the total time in nanoseconds from frames'
-     * capture until they were decoded, how many frames that counts and how many of them were
-     * measured without clock sync (and so without the network transit), then the same three
-     * for until they reached the screen.
-     */
-    public void takeCaptureLatency(long[] out) {
-        if (!gate.enter()) return;
-        try {
-            if (handle != 0) {
-                nativeTakeCaptureLatency(handle, out);
-            }
         } finally {
             gate.exit();
         }
@@ -952,6 +938,7 @@ public class VulkanRendererBridge {
     private static native boolean nativePictureInWindow(long handle);
     private static native boolean nativeIsFrontBufferCompressionUnconfirmed(long handle);
     private static native boolean nativeIsHdrToneMapped(long handle);
+    private static native boolean nativeHasHdrDataspaceMismatch(long handle);
     private static native boolean nativeDrawsFrameWarp(long handle);
     private static native boolean nativeTakeFrameGen(long handle, long[] out);
     private static native void nativeSetFrameGenPaused(long handle, boolean paused);
@@ -968,7 +955,6 @@ public class VulkanRendererBridge {
     private static native boolean nativeIsColorLutActive(long handle);
     private static native boolean nativeIsOutputHdr(long handle);
     private static native long nativeOutputDomainEpoch(long handle);
-    private static native void nativeTakeCaptureLatency(long handle, long[] out);
     private static native boolean nativeReportsPresentTimes(long handle);
     private static native int nativeTakePresentReports(long handle, long[] out);
     private static native String nativeGetRendererText(long handle);
