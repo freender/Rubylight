@@ -1,21 +1,23 @@
-//! Showcase: the game to play stays on top with its art, name and Play while the games scroll under
-//! it. A press on a game puts that one on top. The top shrinks to a slim bar on the way down, and is one from
-//! the start in a low window. On a phone held upright it scrolls away, and the slim bar comes in at the foot,
-//! where a thumb reaches it.
+//! Showcase: the game to play is on top with its art, name and Play, and the games are under it. A press on a
+//! game of the row under Play puts that one on top. Where Play is not in sight, as in all games, the press
+//! brings a Play onto the game's own cover, and the next one starts it.
 
-use super::slides::{self, Lead, PLAY_OVER, PLAY_SIZE, Seats, WORD_GAP};
+use super::slides::{self, Lead, PLAY_OVER, PLAY_SIZE, Round, Seats, WORD_GAP};
 use super::*;
 
-/// Play, and the buttons beside it, in the slim bar.
+/// Play, and the buttons beside it, in the slim top of a low window.
 const SLIM_PLAY: f32 = 52.0;
 const SLIM_SIDE: f32 = 44.0;
 const SLIM_GAP: f32 = 8.0;
-/// What the slim bar has under the row with the PC and Search.
+/// What the slim top has under the row with the PC and Search.
 const SLIM_H: f32 = 68.0;
-/// The slim bar at a phone's foot, the air around it, and how far the page scrolls while it comes.
-const FOOT_BAR: f32 = 64.0;
-const FOOT_AIR: f32 = 8.0;
-const FOOT_COMES: f32 = 56.0;
+/// Play on a cover: its share of the cover's short side, its limits, the button for the options in the corner,
+/// how dark the cover is under them, and how long they take to come.
+const COVER_PLAY: f32 = 0.55;
+const COVER_PLAY_SIZE: std::ops::RangeInclusive<f32> = 44.0..=72.0;
+const COVER_SIDE: f32 = 36.0;
+const COVER_DARK: f32 = 0.45;
+const COVER_SECONDS: f64 = 0.14;
 /// Between the word under Play and the end of the top.
 const FOOT: f32 = 6.0;
 /// Under the row, and how much of the next heading shows that there is more.
@@ -27,15 +29,17 @@ const LINE_ROOM: f32 = 28.0;
 /// How far a TV's name goes up into the overscan: its line height is air.
 const TV_AIR: f32 = 10.0;
 
-/// The game on top as it stands in this frame.
-struct Top {
-    /// Its room, which scrolls away on a phone, and how high that is at the page's start.
-    place: Rect,
-    whole: f32,
-    /// How far it has become the slim bar.
-    shut: f32,
-    /// Where that bar is at a phone's foot.
-    foot: Option<Rect>,
+/// The game with Play on its cover.
+pub(in crate::ui) struct CoverPlay {
+    key: String,
+    host: u64,
+    app: u32,
+    /// The cover as it was drawn last, and in which pass.
+    pub(in crate::ui) image: Rect,
+    pass: u64,
+    since: f64,
+    /// It was pressed again in this pass.
+    pressed: bool,
 }
 
 impl Launcher {
@@ -44,30 +48,138 @@ impl Launcher {
         self.showcase() && self.screen == Screen::Home && self.work_host.is_none()
     }
 
-    /// Whether its top is over the page all the way down.
-    pub(in crate::ui) fn top_stays(&self, ctx: &egui::Context) -> bool {
-        let phone = frame::Form::of(ctx) == frame::Form::Phone;
-        self.on_top.is_some() && self.pins_game() && !phone
-    }
-
-    /// A press on a game of such a Home puts it on top; one with a key goes on to Play. False where it opens the
-    /// game's page.
+    /// A press on a game of such a Home puts it on top; one with a key goes on to Play. Where that Play is not
+    /// in sight, one comes on the cover, which the next press starts. False where a press opens the game's page.
     pub(super) fn puts_on_top(&mut self, ctx: &egui::Context, item: &CoverItem<'_>) -> bool {
-        let puts = self.on_top.is_some() && self.pins_game();
-        if puts {
-            self.follow = Follow::on(Hero {
+        if self.on_top.is_none() || !self.pins_game() {
+            return false;
+        }
+        if let Some(play) = self.cover_play.as_mut().filter(|play| play.key == item.key) {
+            play.pressed = true;
+            return true;
+        }
+        self.follow = Follow::on(Hero {
+            host: item.host,
+            app: item.app,
+            title: item.title.to_owned(),
+        });
+        self.cover_play = None;
+        if item.key.starts_with(slides::GAME) || !self.top_play_seen {
+            self.cover_play = Some(CoverPlay {
+                key: item.key.clone(),
                 host: item.host,
                 app: item.app,
-                title: item.title.to_owned(),
+                image: Rect::NOTHING,
+                pass: ctx.cumulative_pass_nr(),
+                since: ctx.input(|i| i.time),
+                pressed: false,
             });
-            if self.input_source != crate::input_source::InputSource::None {
-                self.pinned_from = Some(item.key.clone());
-                self.slides_play = true;
-                self.slides_buttons();
-            }
-            ctx.request_repaint();
+        } else if self.input_source != crate::input_source::InputSource::None {
+            self.pinned_from = Some(item.key.clone());
+            self.slides_play = true;
+            self.slides_buttons();
         }
-        puts
+        ctx.request_repaint();
+        true
+    }
+
+    /// Whether `key`'s game has Play on its cover, which now stands at `image`.
+    pub(super) fn plays_on_cover(&mut self, ctx: &egui::Context, key: &str, image: Rect) -> bool {
+        let play = self.cover_play.as_mut().filter(|play| play.key == key);
+        play.is_some_and(|play| {
+            play.image = image;
+            play.pass = ctx.cumulative_pass_nr();
+            true
+        })
+    }
+
+    /// Play on the cover of the game that was pressed, over what `ui` shows.
+    fn cover_play(
+        &mut self,
+        ui: &mut Ui,
+        view: &View<'_>,
+        sources: &[Source<'_>],
+        commands: &mut Vec<Command>,
+    ) {
+        let ctx = ui.ctx().clone();
+        let Some(mut play) = self.cover_play.take() else {
+            return;
+        };
+        // Its card is gone, or the page was left.
+        if play.pass + 2 < ctx.cumulative_pass_nr() {
+            return;
+        }
+        let game = sources.iter().find(|s| s.id == play.host).and_then(|s| {
+            let game = s.library?.games.iter().find(|g| g.app_id == play.app)?;
+            Some((s, game))
+        });
+        let (Some(host), Some((source, game))) = (view.hosts.get(play.host), game) else {
+            return;
+        };
+        let state = self.play_state(host, source, game);
+        if state.detail.can_start && matches!(host.apps, Apps::NotLoaded) {
+            commands.push(Command::LoadApps(host.id));
+        }
+        let main = self.main_action(ui, host, game, &state, f32::INFINITY);
+        if std::mem::take(&mut play.pressed) && !main.working {
+            if main.enabled {
+                self.press_main(&ctx, host, game, &state, &main, commands);
+            } else {
+                // Its page says why it does not start.
+                stage::selected(&ctx, play.host, play.app, play.image);
+                self.open(Screen::Game {
+                    host: play.host,
+                    app: play.app,
+                });
+                return;
+            }
+        }
+        if play.image.is_positive() && ui.is_rect_visible(play.image) {
+            let still = ctx.global_style().animation_time <= 0.0;
+            let gone = ctx.input(|i| i.time) - play.since;
+            let there = if still {
+                1.0
+            } else {
+                (gone / COVER_SECONDS).clamp(0.0, 1.0) as f32
+            };
+            if there < 1.0 {
+                ctx.request_repaint();
+            }
+            let image = play.image;
+            let options = ui.scope(|ui| {
+                ui.multiply_opacity(there);
+                let dark = frame::canvas(&ctx).gamma_multiply(COVER_DARK);
+                ui.painter().rect_filled(image, t::RADIUS_COVER, dark);
+                let size = image.size().min_elem() * COVER_PLAY;
+                let size = size.clamp(*COVER_PLAY_SIZE.start(), *COVER_PLAY_SIZE.end());
+                let face = Round {
+                    icon: main.icon,
+                    said: main.label,
+                    tone: Tone::Primary,
+                    working: main.working,
+                };
+                let at = Rect::from_center_size(image.center(), Vec2::splat(size));
+                slides::paint_disc(ui, at, &face, main.enabled);
+                // A pointer has the cover's own button for them, and keys and a remote have theirs.
+                safe_area::is_touch_device(&ctx).then(|| {
+                    let corner = image.right_top() + vec2(-6.0 - COVER_SIDE, 6.0);
+                    let at = Rect::from_min_size(corner, Vec2::splat(COVER_SIDE));
+                    let face = Round::quiet(Icon::Sliders, tr("Options"));
+                    slides::disc(ui, at, Id::unique("cover-options"), face, true, true)
+                })
+            });
+            if let Some(options) = options.inner.filter(Response::clicked) {
+                let menu = Dialog::GameMenu {
+                    host: play.host,
+                    game: GameTarget::Library {
+                        app: play.app,
+                        favourite: false,
+                    },
+                };
+                self.open_menu(menu, Anchor::Below(options.rect), play.key.clone());
+            }
+        }
+        self.cover_play = Some(play);
     }
 
     /// Where the game on top may start, from the window's top: under the bar, but a TV's is not there until
@@ -92,6 +204,14 @@ impl Launcher {
         let window = ctx.content_rect();
         let top = ui.cursor().top();
         let scrolled = (window.top() - top).max(0.0);
+        // The focus went on to another game.
+        if self.input_source != crate::input_source::InputSource::None
+            && matches!(self.dialog, Dialog::None)
+        {
+            let here = self.focused_key.clone();
+            self.cover_play
+                .take_if(|play| Some(&play.key) != here.as_ref());
+        }
         let hero = data.hero.as_ref().expect("home_slides saw one");
         let mut lead = self.lead(ui, view, sources, data, commands);
 
@@ -136,18 +256,7 @@ impl Launcher {
         // A window held sideways is too low for it.
         let form = frame::Form::of(&ctx);
         let low = form == frame::Form::Handheld;
-        let at_foot = form == frame::Form::Phone;
         let whole = if low { slim } else { room.max(least) };
-        self.slides_row = (whole - slim).max(1.0);
-        let shut = if low {
-            1.0
-        } else if at_foot {
-            // The bar is there before Play is gone under the window's top.
-            let gone = whole - under + PLAY_OVER - safe_area::safe_area(&ctx).top;
-            ((scrolled - gone) / FOOT_COMES + 1.0).clamp(0.0, 1.0)
-        } else {
-            (scrolled / self.slides_row).clamp(0.0, 1.0)
-        };
         let shown = slides::game_key(data, hero.host, hero.app);
         self.on_top = Some(shown.clone());
 
@@ -202,74 +311,61 @@ impl Launcher {
         }
         let id = Id::unique("home-slides-row");
         shelves::row_of_covers(ui, id, mine.len(), size, &pinned, |ui, n| {
+            // Left and Right go through the games at once, but a TV starts on Play.
+            let first = n == 0 && !self.tv;
             if wide {
-                self.game_card(ui, view, &mine[n], size.x, false, commands);
+                self.game_card(ui, view, &mine[n], size.x, first, commands);
             } else {
-                self.game_cover(ui, view, &mine[n], caption, size.x, false, commands);
+                self.game_cover(ui, view, &mine[n], caption, size.x, first, commands);
             }
         });
         if on(&self.focused_key, slides::MINE) {
             self.slides_left = self.focused_key.clone();
             // Keys bring the start of the page back with the row. A finger has it where it wants it.
             if keys && (self.focused_key != before || self.slides_settles) {
-                slides::slide(ui, top + said.min(self.slides_row));
+                slides::slide(ui, top + said);
             }
         }
         ui.add_space(ROW_FOOT);
-        let second = ui.cursor().top() - slim;
+        // All games stand under the bar once the page is there. A TV's is not there, and what is over them is off
+        // its screen.
+        let mut second = ui.cursor().top();
+        if self.tv {
+            ui.add_space(clear);
+        } else {
+            second -= clear;
+        }
+        self.slides_row = (second - top).max(1.0);
+        let there = (scrolled / self.slides_row).clamp(0.0, 1.0);
         ui.scope(|ui| {
             if self.tv {
-                ui.multiply_opacity((3.0 * shut).min(1.0));
+                ui.multiply_opacity((3.0 * there).min(1.0));
             }
             self.all_games_slide(ui, view, &sorted, &stars, second, commands);
         });
+        self.cover_play(ui, view, sources, commands);
 
-        // Drawn last: it lies over the games.
         let page = ui.max_rect();
-        let (from, height) = if at_foot {
-            ui.add_space(FOOT_BAR + FOOT_AIR);
-            (top, whole)
-        } else {
-            (window.top(), (whole - scrolled).max(slim))
-        };
-        let foot = at_foot.then(|| {
-            let end = frame::page_rect(&ctx).bottom() - FOOT_AIR;
-            let down = (1.0 - shut) * (FOOT_BAR + FOOT_AIR);
-            Rect::from_min_max(pos2(page.left(), end - FOOT_BAR), pos2(page.right(), end))
-                .expand2(vec2(FOOT_AIR, 0.0))
-                .translate(vec2(0.0, down))
-        });
-        let place = Rect::from_min_size(pos2(window.left(), from), vec2(window.width(), height));
+        let place = Rect::from_min_size(pos2(window.left(), top), vec2(window.width(), whole));
         let mut over = ui.new_child(
             UiBuilder::new()
                 .id_salt("home-pinned")
                 .max_rect(place.with_min_x(page.left()).with_max_x(page.right()))
                 .layout(Layout::top_down(Align::Min)),
         );
-        // No touch goes through to a game under it, but a finger scrolls the page from here too.
-        let ground = foot.filter(|_| shut > 0.0).unwrap_or(place);
-        over.interact(ground, Id::unique("home-pinned-ground"), Sense::CLICK);
-        let game = Top {
-            place,
-            whole,
-            shut,
-            foot,
-        };
-        self.pinned_game(
-            &mut over,
-            view,
-            sources,
-            hero,
-            lead.as_ref(),
-            &game,
-            commands,
-        );
+        // A finger scrolls the page from here too.
+        over.interact(place, Id::unique("home-pinned-ground"), Sense::CLICK);
+        let lead = lead.as_ref();
+        let play = self.pinned_game(&mut over, view, sources, hero, lead, low, commands);
+        let sight = frame::page_rect(&ctx);
+        let sight = sight.with_min_y(sight.top().max(window.top()));
+        self.top_play_seen = sight.contains_rect(play);
         let comes = on(&self.focused_key, slides::HERO) && !on(&before, slides::HERO);
-        if keys && comes && self.pinned_from.is_none() {
-            // They stay where they are, so the page does not go to its start by itself.
+        if keys && comes {
+            // Play comes with all that is around it.
             slides::slide(ui, top);
         }
-        self.phone_row(&mut over, view, from);
+        self.phone_row(&mut over, view, top);
         crate::gui::keep_in_place(&ctx, &slides::BUTTONS.map(Id::unique));
     }
 
@@ -284,6 +380,7 @@ impl Launcher {
         self.slides_notes
     }
 
+    /// The game on top, which fills `ui`: slim where the window is `low`. Where its Play is.
     #[allow(clippy::too_many_arguments)]
     fn pinned_game(
         &mut self,
@@ -292,135 +389,78 @@ impl Launcher {
         sources: &[Source<'_>],
         hero: &Hero,
         lead: Option<&Lead>,
-        top: &Top,
+        low: bool,
         commands: &mut Vec<Command>,
-    ) {
+    ) -> Rect {
         let ctx = ui.ctx().clone();
-        let Top {
-            place, whole, shut, ..
-        } = *top;
         let page = ui.max_rect();
+        let place = Rect::from_x_y_ranges(ctx.content_rect().x_range(), page.y_range());
         let picture = lead.map_or(Picture::Plain, |lead| lead.picture.clone());
         let game = Id::unique(("stage", hero.host, hero.app));
-        let dark = if top.foot.is_some() { 0.0 } else { shut };
-        slides::art_on_top(ui, game, picture, place, whole, dark);
-        if let Some(bar) = top.foot.filter(|_| shut > 0.0) {
-            let round = t::RADIUS_GROUP;
-            // No cut names between it and the tabs.
-            let under = Rect::from_x_y_ranges(
-                place.x_range(),
-                bar.center().y..=frame::page_rect(&ctx).bottom(),
-            );
-            let ground = frame::canvas(&ctx).gamma_multiply(shut);
-            ui.painter().rect_filled(under, 0.0, ground);
-            ui.painter().rect_filled(bar, round, *SURFACE_HIGH);
-            let line = Stroke::new(1.0, ON_SURFACE_VARIANT.gamma_multiply(0.25));
-            ui.painter()
-                .rect_stroke(bar, round, line, egui::StrokeKind::Inside);
-        } else if shut >= 1.0 {
-            let line = Stroke::new(1.0, ON_SURFACE_VARIANT.gamma_multiply(0.2));
-            ui.painter()
-                .hline(place.x_range(), place.bottom() - 0.5, line);
-        }
-        // A TV's bar comes over the name, and in the slim bar over all of it.
-        let bar = if self.tv { self.bar_shown(&ctx) } else { 0.0 };
-        let open = 1.0 - bar;
+        slides::art_on_top(ui, game, picture, place, if low { 1.0 } else { 0.0 });
+        // A TV's bar comes over the name.
+        let open = if self.tv {
+            1.0 - self.bar_shown(&ctx)
+        } else {
+            1.0
+        };
         if self.tv {
             // There is a bar over it: beside the mark that stands for that.
-            let at = pos2(page.left() + 42.0, frame::bar_band(&ctx).center());
+            let at = pos2(
+                page.left() + 42.0,
+                place.top() + frame::bar_band(&ctx).center(),
+            );
             let up = Rect::from_center_size(at, Vec2::splat(slides::MORE));
-            let ink = ON_SURFACE_VARIANT.gamma_multiply((1.0 - 2.0 * shut).max(0.0) * open);
+            let ink = ON_SURFACE_VARIANT.gamma_multiply(open);
             ui.painter().extend(icons::shapes(Icon::Up, up, ink));
         }
-        let Some(lead) = lead else { return };
-
-        let (early, late) = (
-            (1.0 - 2.5 * shut).max(0.0),
-            (2.5 * shut - 1.5).max(0.0) * open,
-        );
-        let big = pos2(
-            place.center().x,
-            place.top() + whole - FOOT - t::TYPE_BODY_LINE - WORD_GAP - PLAY_SIZE / 2.0,
-        );
-        let line = top.foot.map_or_else(
-            || place.top() + self.pinned_clear(&ctx) + SLIM_H / 2.0 - 4.0,
-            |bar| bar.center().y,
-        );
-        let small = pos2(page.right() - SLIM_PLAY / 2.0, line);
-        // Play goes all the way from the middle to the slim bar's end. What stands beside it changes places
-        // while it is on its way. To a phone's foot it does not go: it leaves here and comes there.
-        let (at, size) = if top.foot.is_none() {
-            let size = egui::lerp(PLAY_SIZE..=SLIM_PLAY, shut);
-            (big + (small - big) * shut, size)
-        } else if shut < 0.5 {
-            (big, PLAY_SIZE)
-        } else {
-            (small, SLIM_PLAY)
+        let Some(lead) = lead else {
+            return Rect::NOTHING;
         };
-        let shown = if top.foot.is_some() {
-            early.max(late)
-        } else {
-            1.0 - bar * shut
-        };
-        let seats = if shut < 0.5 {
-            Seats {
-                sides: early,
-                word: early,
-                ..Seats::round(at)
-            }
-            .play(size)
-        } else {
+        let seats = if low {
+            let line = place.top() + self.pinned_clear(&ctx) + SLIM_H / 2.0 - 4.0;
             let first = page.right() - SLIM_PLAY - SLIM_GAP - SLIM_SIDE / 2.0;
             let side = |n: f32| {
                 let x = first - n * (SLIM_SIDE + SLIM_GAP);
-                Rect::from_center_size(pos2(x, at.y), Vec2::splat(SLIM_SIDE))
+                Rect::from_center_size(pos2(x, line), Vec2::splat(SLIM_SIDE))
             };
-            Seats {
-                play: Rect::from_center_size(at, Vec2::splat(size)),
+            let at = pos2(page.right() - SLIM_PLAY / 2.0, line);
+            let seats = Seats {
+                play: Rect::from_center_size(at, Vec2::splat(SLIM_PLAY)),
                 star: side(1.0),
                 options: side(0.0),
-                sides: late,
+                sides: 1.0,
                 word: 0.0,
-            }
-        };
-        if early > 0.0 {
-            ui.scope(|ui| {
-                ui.multiply_opacity(early * open);
-                let foot = at.y - size / 2.0 - PLAY_OVER;
-                let name = slides::name_over(ui, &hero.title, lead, foot);
-                if shut <= 0.0 {
-                    slides::Place {
-                        name: name.bottom() - place.top(),
-                        play: at.y - place.top(),
-                    }
-                    .keep(&ctx);
-                }
-            });
-        }
-        if late > 0.0 {
+            };
             let room = seats.star.left() - SLIM_GAP - page.left();
-            slim_name(ui, &hero.title, lead, pos2(page.left(), line), room, late);
-        }
+            slim_name(ui, &hero.title, lead, pos2(page.left(), line), room);
+            seats
+        } else {
+            let foot = place.bottom() - FOOT - t::TYPE_BODY_LINE - WORD_GAP;
+            let seats = Seats::round(pos2(place.center().x, foot - PLAY_SIZE / 2.0));
+            ui.scope(|ui| {
+                ui.multiply_opacity(open);
+                let name = slides::name_over(ui, &hero.title, lead, seats.play.top() - PLAY_OVER);
+                slides::Place {
+                    name: name.bottom() - place.top(),
+                    play: seats.play.center().y - place.top(),
+                }
+                .keep(&ctx);
+            });
+            seats
+        };
+        let problem = lead.problem;
         self.slide_actions(
-            ui,
-            view,
-            sources,
-            hero,
-            lead.problem,
-            &seats,
-            shown,
-            false,
-            commands,
+            ui, view, sources, hero, problem, &seats, 1.0, false, commands,
         );
+        seats.play
     }
 }
 
-/// The name in the slim bar with a line over it, `room` wide with their start's middle `at`, as far there as
-/// `shown` says.
-fn slim_name(ui: &Ui, title: &str, lead: &Lead, at: Pos2, room: f32, shown: f32) {
+/// The name in the slim top with a line over it, `room` wide with their start's middle `at`.
+fn slim_name(ui: &Ui, title: &str, lead: &Lead, at: Pos2, room: f32) {
     let set = |words: &str, font, color: Color32| {
-        let ink = color.gamma_multiply(shown);
-        let mut job = egui::text::LayoutJob::simple_singleline(words.to_owned(), font, ink);
+        let mut job = egui::text::LayoutJob::simple_singleline(words.to_owned(), font, color);
         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
         ui.painter().layout_job(job)
     };
@@ -440,7 +480,7 @@ fn slim_name(ui: &Ui, title: &str, lead: &Lead, at: Pos2, room: f32, shown: f32)
     ui.painter().galley(pos2(at.x, y), title, *ON_SURFACE);
 }
 
-/// The ring around the game that is on top, a faint one with `keys`, whose focus has the bright one.
+/// The ring around the game that was picked, a faint one with `keys`, whose focus has the bright one.
 pub(super) fn mark_on_top(ui: &Ui, image: Rect, keys: bool) {
     let ink = if keys {
         ON_SURFACE_VARIANT.gamma_multiply(0.45)

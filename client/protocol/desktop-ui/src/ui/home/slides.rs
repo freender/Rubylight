@@ -103,15 +103,8 @@ pub(in crate::ui) fn art(ui: &mut Ui, game: Id, picture: Picture, ground: f32, v
     transition::stands(&ctx, from.to_here(ui));
 }
 
-/// [`art`] for a page with its game on top: over `place`, `whole` high where it is not `shut`.
-pub(super) fn art_on_top(
-    ui: &mut Ui,
-    game: Id,
-    picture: Picture,
-    place: Rect,
-    whole: f32,
-    shut: f32,
-) {
+/// [`art`] for a page with its game on top: over `place`, as `dark` as behind all games at 1.
+pub(super) fn art_on_top(ui: &mut Ui, game: Id, picture: Picture, place: Rect, dark: f32) {
     let ctx = ui.ctx().clone();
     let from = transition::Mark::here(ui);
     transition::standing(ui, |ui| {
@@ -119,10 +112,9 @@ pub(super) fn art_on_top(
         ui.set_clip_rect(clip.intersect(place));
         let ink = frame::canvas(&ctx);
         ui.painter().rect_filled(place, 0.0, ink);
-        let art = place.with_max_y(place.top() + whole);
-        stage::backdrop_top(ui, Id::unique("home-slides"), game, picture, art);
+        stage::backdrop_top(ui, Id::unique("home-slides"), game, picture, place);
         ui.painter()
-            .rect_filled(place, 0.0, ink.gamma_multiply(DIM * shut));
+            .rect_filled(place, 0.0, ink.gamma_multiply(DIM * dark));
         ui.set_clip_rect(clip);
     });
     transition::stands(&ctx, from.to_here(ui));
@@ -149,11 +141,6 @@ impl Seats {
             sides: 1.0,
             word: 1.0,
         }
-    }
-
-    pub(super) fn play(self, size: f32) -> Self {
-        let play = Rect::from_center_size(self.play.center(), Vec2::splat(size));
-        Self { play, ..self }
     }
 
     /// The `n`th place from Play: at its start side below 0, else at its end side.
@@ -506,10 +493,13 @@ impl Launcher {
         self.slides_order = order;
     }
 
-    /// To the first screen, with the game to go on with.
+    /// To where it rests, with the game to go on with.
     fn slides_home(&mut self) {
         self.follow = Follow::default();
-        self.slides_buttons();
+        match self.rests_on().cloned() {
+            Some(game) => self.restore_key = Some(game),
+            None => self.slides_buttons(),
+        }
     }
 
     /// Takes a press of `key` for a move from one screen to another. An open menu keeps it.
@@ -528,7 +518,12 @@ impl Launcher {
         self.restore_key = Some(if self.slides_play { PLAY } else { OPTIONS }.into());
     }
 
-    /// Back on a Home that slides: from all games to the row, from there to the first screen. False where
+    /// The game that a Home with a keyboard rests on. A TV rests on Play: one press goes on with the last game.
+    fn rests_on(&self) -> Option<&String> {
+        self.slides_order.first().filter(|_| !self.tv)
+    }
+
+    /// Back on a Home that slides: from all games to the row, from there to where it rests. False where
     /// nothing is left to go back to.
     pub(in crate::ui) fn slides_back(&mut self) -> bool {
         if self.bar_back() {
@@ -538,11 +533,14 @@ impl Launcher {
             let key = self.focused_key.as_deref();
             key.is_some_and(|key| key.starts_with(part))
         };
-        if on(HERO) && self.pinned_from.is_some() {
+        if self.cover_play.take().is_some() {
+            // Only Play goes from the cover. Esc took the focus, which the game gets back.
+            self.restore_key = self.focused_key.clone();
+        } else if on(HERO) && self.pinned_from.is_some() {
             self.restore_key = self.pinned_from.take();
         } else if on(GAME) && self.slides_left.is_some() {
             self.restore_key = self.slides_left.clone();
-        } else if on(GAME) || on(MINE) {
+        } else if self.slides_down() {
             self.slides_home();
         } else {
             return false;
@@ -550,14 +548,20 @@ impl Launcher {
         true
     }
 
-    /// Whether the focus is on a screen of a sliding Home that Back leaves for the one before it.
+    /// Whether the focus of a sliding Home is where Back goes on from to where it rests.
     pub(in crate::ui) fn slides_down(&self) -> bool {
-        self.slides_row > 0.0
-            && self.screen == Screen::Home
-            && self
-                .focused_key
-                .as_deref()
-                .is_some_and(|key| key.starts_with(GAME) || key.starts_with(MINE))
+        let Some(key) = &self.focused_key else {
+            return false;
+        };
+        self.at_games() && self.rests_on() != Some(key)
+            || self.showcase_shows() && !self.tv && key.starts_with(HERO)
+    }
+
+    /// Whether the focus is on a game of a sliding Home.
+    pub(in crate::ui) fn at_games(&self) -> bool {
+        let key = self.focused_key.as_deref();
+        self.showcase_shows()
+            && key.is_some_and(|key| key.starts_with(GAME) || key.starts_with(MINE))
     }
 
     /// Favourite, Play or Resume and Options, round and in their `seats`, and the word of
@@ -772,7 +776,7 @@ pub(in crate::ui) struct Round<'a> {
 }
 
 impl<'a> Round<'a> {
-    fn quiet(icon: Icon, said: &'a str) -> Self {
+    pub(super) fn quiet(icon: Icon, said: &'a str) -> Self {
         Self {
             icon,
             said,

@@ -111,7 +111,7 @@ fn its_first_screen_fits_every_window() {
     }
 }
 
-/// A wheel or a finger goes on to the games, and Play stays there.
+/// A wheel or a finger goes on to the games and back to Play.
 #[test]
 fn it_scrolls_without_the_focus() {
     for (name, size, phone) in WINDOWS {
@@ -127,9 +127,7 @@ fn it_scrolls_without_the_focus() {
                 .read_response(Id::unique("hero-play"))
                 .map(|r| r.sense)
         );
-        let play = f.ctx.read_response(Id::unique("hero-play"));
-        let presses = play.is_some_and(|play| play.sense.senses_click());
-        assert!(presses, "{name}: it stays on top");
+        assert!(rect(&f, "hero-play").bottom() < 0.0, "{name}: it is gone");
         wheel(&mut f, size.y);
         shoot(&mut f, &format!("showcase-{name}-all"));
         assert!(shows(&f, "All games"), "{name}");
@@ -165,6 +163,13 @@ fn a_games_page_leads_back() {
     }
 }
 
+/// Whether a press starts a game, holds it until its PC's list is here, or asks about the one that runs.
+fn starts(f: &Frames, commands: &[Command]) -> bool {
+    commands.iter().any(|c| matches!(c, Command::Launch { .. }))
+        || f.l.pending_play.is_some()
+        || matches!(f.l.dialog, Dialog::ConfirmQuit { .. })
+}
+
 /// With keys the game in focus is on top, a press goes on to its Play, and Down goes back to the card.
 #[test]
 fn a_key_goes_from_a_game_to_its_play_and_back() {
@@ -175,7 +180,11 @@ fn a_key_goes_from_a_game_to_its_play_and_back() {
         rest(f);
         f.l.focused_key.clone().unwrap_or_default()
     };
-    let first = go(&mut f, Key::ArrowDown);
+    // It starts on the games, which Right goes through at once.
+    f.ctx.memory_mut(|m| m.stop_text_input());
+    (f.l.focused_key, f.l.restore_key, f.l.focus_screen) = (None, None, true);
+    rest(&mut f);
+    let first = f.l.focused_key.clone().unwrap_or_default();
     assert!(first.starts_with("mine:"), "{first}");
     assert_eq!(f.l.page_scrolled, 0.0, "the row was there already");
     let second = go(&mut f, Key::ArrowRight);
@@ -185,17 +194,41 @@ fn a_key_goes_from_a_game_to_its_play_and_back() {
     assert_eq!(go(&mut f, Key::ArrowDown), second);
     let all = go(&mut f, Key::ArrowDown);
     assert!(all.starts_with("all:game:"), "{all}");
-    let slim = rect(&f, "hero-play");
-    let focus = f.ctx.memory(|m| m.focused()).expect("a focus");
-    let at = f.ctx.read_response(focus).expect("a card").rect;
-    assert!(slim.bottom() < at.top(), "{slim:?} over {at:?}");
+    // There Play comes on the cover, goes again with the focus or with Back, and starts with the next press.
     let deep = go(&mut f, Key::ArrowDown);
-    assert_eq!(go(&mut f, Key::Enter), "hero-play");
-    assert_eq!(go(&mut f, Key::ArrowDown), deep);
+    let at = f.l.page_scrolled;
+    assert_eq!(go(&mut f, Key::Enter), deep);
+    assert!(f.l.cover_play.is_some());
+    shoot(&mut f, "cover-play-keys");
+    assert_eq!(go(&mut f, Key::Escape), deep);
+    assert!(f.l.cover_play.is_none());
+    go(&mut f, Key::Enter);
+    go(&mut f, Key::ArrowRight);
+    assert!(f.l.cover_play.is_none());
+    assert_eq!(go(&mut f, Key::ArrowLeft), deep);
+    let commands = f.press(Key::Enter);
+    assert!(!starts(&f, &commands));
+    rest(&mut f);
+    let commands = f.press(Key::Enter);
+    assert!(starts(&f, &commands));
+    rest(&mut f);
+    assert_eq!((f.l.screen, f.l.page_scrolled), (Screen::Home, at));
+    f.l.pending_play = None;
+    if !matches!(f.l.dialog, Dialog::None) {
+        go(&mut f, Key::Escape);
+    }
+    f.l.cover_play = None;
     assert_eq!(go(&mut f, Key::ArrowUp), all);
     assert!(go(&mut f, Key::Escape).starts_with("mine:"));
-    assert_eq!(go(&mut f, Key::Escape), "hero-play");
+    assert_eq!(go(&mut f, Key::Escape), first);
     assert_eq!(f.l.page_scrolled, 0.0);
+    // Esc on Play comes back to the games too, and from the first one it asks to close.
+    assert_eq!(go(&mut f, Key::ArrowUp), "hero-play");
+    assert_eq!(go(&mut f, Key::Escape), first);
+    assert_eq!(go(&mut f, Key::ArrowRight), second);
+    assert_eq!(go(&mut f, Key::Escape), first);
+    go(&mut f, Key::Escape);
+    assert!(matches!(f.l.dialog, Dialog::ConfirmExit));
 }
 
 /// A start has a Cancel to press, and names no key of a remote.
@@ -232,12 +265,8 @@ fn a_start_is_cancelled_with_a_press() {
 
 /// The names of games drawn whole under `y` and over what is fixed at the foot, from the top down.
 fn names_under(f: &Frames, y: f32) -> Vec<Rect> {
-    names_between(f, y, frame::page_rect(&f.ctx).bottom())
-}
-
-fn names_between(f: &Frames, y: f32, end: f32) -> Vec<Rect> {
     let games = &f.hosts.list[0].library().expect("a library").games;
-    let room = y..=end;
+    let room = y..=frame::page_rect(&f.ctx).bottom();
     let named = f.placed.iter().filter(|(text, at, _)| {
         games.iter().any(|game| game.title == *text)
             && room.contains(&at.top())
@@ -247,7 +276,7 @@ fn names_between(f: &Frames, y: f32, end: f32) -> Vec<Rect> {
 }
 
 /// The whole row stands in the window with Play over it. A touch on a game puts it on top, there and
-/// in all games, where the top is a slim bar that still has Play and Options.
+/// in all games it brings Play onto its cover, which the next touch starts.
 #[test]
 fn a_pressed_game_goes_on_top() {
     for (name, size, phone) in &WINDOWS {
@@ -280,30 +309,34 @@ fn a_pressed_game_goes_on_top() {
             wheel(&mut f, row / 2.0);
             shoot(&mut f, &format!("pinned-{name}-half"));
             wheel(&mut f, row / 2.0 + size.y / 3.0);
-            let slim = rect(&f, "hero-play");
-            assert!(slim.width() < 60.0 && page.contains_rect(slim), "{name}");
-            // Upright a thumb reaches it at the foot.
-            let at_foot = *phone && size.y > size.x;
-            assert_eq!(slim.top() > size.y / 2.0, at_foot, "{name}: {slim:?}");
-            let names = if at_foot {
-                names_between(&f, 120.0, slim.top() - 20.0)
-            } else {
-                names_under(&f, slim.bottom() + 50.0)
-            };
-            f.click_at(
-                names.last().expect("a game").left_center() + vec2(6.0, -30.0),
-                egui::PointerButton::Primary,
-            );
+            let names = names_under(&f, page.top() + 160.0);
+            let at = names.last().expect("a game").left_center() + vec2(6.0, -30.0);
+            let commands = f.click_at(at, egui::PointerButton::Primary);
+            assert!(!starts(&f, &commands), "{name}");
             rest(&mut f);
-            shoot(&mut f, &format!("pinned-{name}-slim"));
+            shoot(&mut f, &format!("pinned-{name}-cover"));
             assert_eq!(f.l.screen, Screen::Home, "{name}");
             assert!(f.l.hero != on_top, "{name}");
+            let play = f.l.cover_play.as_ref().expect("Play on the cover");
+            assert!(play.image.contains(at), "{name}");
+            assert_eq!(
+                f.ctx.read_response(Id::unique("cover-options")).is_some(),
+                *phone
+            );
 
-            // The bar takes its touches, not the games under it.
-            let options = rect(&f, "hero-options").center();
-            f.click_at(options, egui::PointerButton::Primary);
-            rest(&mut f);
-            assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }), "{name}");
+            if *phone {
+                let options = rect(&f, "cover-options").center();
+                f.click_at(options, egui::PointerButton::Primary);
+                rest(&mut f);
+                assert!(matches!(f.l.dialog, Dialog::GameMenu { .. }), "{name}");
+                f.press(Key::Escape);
+                rest(&mut f);
+                assert!(matches!(f.l.dialog, Dialog::None), "{name}");
+            }
+            let commands = f.click_at(at, egui::PointerButton::Primary);
+            // One that is not on its PC goes to its page, which says so.
+            let page = matches!(f.l.screen, Screen::Game { .. });
+            assert!(starts(&f, &commands) || page, "{name}");
         }
     }
 }

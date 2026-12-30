@@ -37,7 +37,7 @@ impl Launcher {
             return;
         }
         // The first screen of a sliding Home has the word under its buttons, and its games go on down here.
-        if self.screen == Screen::Home && self.slides_row > 0.0 && !self.slides_down() {
+        if self.screen == Screen::Home && self.slides_row > 0.0 && !self.at_games() {
             return;
         }
         if self.game_slides() && !self.game_down {

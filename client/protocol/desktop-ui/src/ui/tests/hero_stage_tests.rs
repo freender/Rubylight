@@ -1413,9 +1413,9 @@ fn slides_down_and_back(wide: bool) {
     }
     let second = f.l.page_scrolled;
     assert!(second >= f.l.slides_row, "{second}");
-    let slim = rect_of(&f, Id::unique(play));
-    let at = rect_of(&f, focused(&f).expect("a focus"));
-    assert!(slim.bottom() < at.top(), "{slim:?} over {at:?}");
+    go(&mut f, Key::Enter);
+    assert!(f.l.cover_play.is_some());
+    shoot_page(&mut f, &shot("cover-play"));
     shoot_page(&mut f, &shot("all"));
     go(&mut f, Key::ArrowDown);
     assert!(f.l.page_scrolled > second);
@@ -1686,7 +1686,8 @@ fn a_sliding_homes_game_page_goes_down_to_its_rows_and_back() {
     let from_grid = go(&mut f, Key::ArrowRight);
     assert!(from_grid.starts_with("all:game:"), "{from_grid}");
     let grid = f.l.page_scrolled;
-    assert_eq!(go(&mut f, Key::Enter), play);
+    opens_page(&mut f);
+    assert_eq!(f.l.focused_key.as_deref(), Some(play));
     shoot_page(&mut f, "page-from-grid");
     assert_eq!(go(&mut f, Key::Escape), from_grid);
     assert!((f.l.page_scrolled - grid).abs() < 1.0);
@@ -2837,7 +2838,7 @@ fn the_logo_stays_while_the_bar_comes_and_goes() {
     go(&mut f, Key::ArrowDown);
     assert_eq!(mark(&f), Some(alone), "the row stands under it");
     go(&mut f, Key::ArrowDown);
-    assert_eq!(mark(&f), None, "the slim bar has its place");
+    assert_eq!(mark(&f), None, "it went with the page");
 }
 
 /// Play for another game than the one that runs asks before that one is quit.

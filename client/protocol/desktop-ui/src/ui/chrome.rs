@@ -302,7 +302,7 @@ impl Launcher {
     pub(super) fn paint_ground(&self, page: &Ui) {
         let ctx = page.ctx();
         // Nothing passes beneath a bar that goes with the page or is not there.
-        if frame::bar_slides(ctx) || self.bar_waits() || self.top_stays(ctx) {
+        if frame::bar_slides(ctx) || self.bar_waits() {
             return;
         }
         let end = ground_end(ctx);
@@ -375,10 +375,7 @@ impl Launcher {
     }
 
     fn bar_scrolled(&self, ctx: &egui::Context) -> f32 {
-        if self.on_top.is_some() && self.pins_game() {
-            // It stands on the game on top, which stays.
-            0.0
-        } else if frame::bar_slides(ctx) {
+        if frame::bar_slides(ctx) {
             self.page_scrolled
         } else {
             0.0

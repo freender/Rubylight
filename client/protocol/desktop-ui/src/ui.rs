@@ -305,10 +305,13 @@ pub struct Launcher {
     slides_settles: bool,
     /// How far down the row of games is on a Home that slides, 0 on any other page, and whether its Play is on.
     slides_row: f32,
-    /// The game that a phone's Showcase has on top, as [`home`] knows it.
+    /// The game that Showcase has on top, as [`home`] knows it.
     on_top: Option<String>,
     /// The card that was pressed for it.
     pinned_from: Option<String>,
+    /// The game that has Play on its cover, and whether the Play of the one on top is in sight.
+    cover_play: Option<home::pinned::CoverPlay>,
+    top_play_seen: bool,
     slides_play: bool,
     /// Whether Showcase's bar is in the window: it comes when the focus goes up to it.
     bar_up: bool,
@@ -618,6 +621,8 @@ impl Launcher {
             slides_row: 0.0,
             on_top: None,
             pinned_from: None,
+            cover_play: None,
+            top_play_seen: false,
             slides_play: false,
             bar_up: false,
             slides_notes: false,

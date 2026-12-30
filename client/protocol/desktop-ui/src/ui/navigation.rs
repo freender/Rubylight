@@ -310,7 +310,7 @@ impl Launcher {
         // Arrow keys and the D-pad move the focus at the end of a pass, where egui never reports
         // `gained_focus`: the move shows here as a new focused key, and the item scrolls into view
         // on that too (Tab moves report both; scrolling twice is one scroll).
-        // Showcase's buttons are where they are for all of the page.
+        // Showcase's page slides to its start with its buttons, not just to the one in focus.
         let stays = self.on_top.is_some()
             && self.screen == Screen::Home
             && key.starts_with(home::slides::HERO);

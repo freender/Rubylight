@@ -8,7 +8,7 @@ use super::*;
 use egui::TextureHandle;
 
 mod hero;
-mod pinned;
+pub(super) mod pinned;
 mod shelves;
 pub(super) mod slides;
 pub mod tip;
@@ -671,7 +671,10 @@ impl Launcher {
             self.follow(ui.ctx(), item.host, item.app, item.title);
         }
         let dots = cover_dots(ui, response, image);
-        if self.on_top.as_ref() == Some(&item.game) {
+        let shown = shown_rect(ui.ctx(), response, image);
+        let plays = self.plays_on_cover(ui.ctx(), &item.key, shown);
+        let on_top = self.on_top.as_ref() == Some(&item.game);
+        if plays || on_top && !item.key.starts_with(slides::GAME) {
             let focused = response.has_focus() && safe_area::shows_ring(ui.ctx());
             if !focused {
                 let keys = self.input_source != crate::input_source::InputSource::None;
