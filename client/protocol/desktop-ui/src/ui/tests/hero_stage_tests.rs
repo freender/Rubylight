@@ -1875,6 +1875,68 @@ fn a_sliding_homes_start_keeps_play_in_place_until_back() {
     }
 }
 
+/// A game started from all games gives the focus back to its cover, in the same place on the screen: after
+/// the stream, a start that was cancelled and one that failed.
+#[test]
+fn a_game_started_from_all_games_comes_back_to_its_cover() {
+    for end in ["stream", "cancelled", "failed"] {
+        let mut f = sliding_home(true);
+        go(&mut f, Key::ArrowDown);
+        go(&mut f, Key::ArrowDown);
+        go(&mut f, Key::ArrowDown);
+        let cover = go(&mut f, Key::ArrowRight);
+        assert!(cover.starts_with("all:game:"), "{cover}");
+        go(&mut f, Key::Enter);
+        assert!(f.l.cover_play.is_some());
+        let at = f.l.page_scrolled;
+        assert!(at > f.l.slides_row);
+
+        let launch = start_of(&f, HERO_APP, "Setting up the stream");
+        f.connecting = Some(launch.clone());
+        settled(&mut f);
+        if end == "cancelled" {
+            f.press(Key::Escape);
+        }
+        f.connecting = None;
+        match end {
+            "stream" => f.l.refocus(),
+            "failed" => {
+                f.l.start_failed(launch, "No answer", None);
+                settled(&mut f);
+                f.press(Key::Escape);
+            }
+            _ => {}
+        }
+        settled(&mut f);
+        if end == "cancelled" && focused(&f).is_none() {
+            f.l.refocus();
+            settled(&mut f);
+        }
+        assert_eq!(f.l.focused_key.as_ref(), Some(&cover), "{end}");
+        assert!(focused(&f).is_some(), "{end}");
+        let now = f.l.page_scrolled;
+        assert!((now - at).abs() < 1.0, "{end}: {now}, was {at}");
+        shoot_page(&mut f, &format!("cover-back-{end}"));
+        // Play is still on it, so one press goes on with the game, and the remote goes on from there.
+        assert!(f.l.cover_play.is_some(), "{end}");
+        let next = go(&mut f, Key::ArrowLeft);
+        assert!(next.starts_with("all:game:") && next != cover, "{next}");
+    }
+}
+
+/// A game that has gone from the list meanwhile leaves the focus to Play.
+#[test]
+fn a_started_game_that_is_gone_leaves_the_focus_to_play() {
+    let mut f = sliding_home(true);
+    go(&mut f, Key::ArrowDown);
+    go(&mut f, Key::ArrowDown);
+    f.l.focused_key = Some("all:game:gone".into());
+    f.l.refocus();
+    settled(&mut f);
+    assert_eq!(f.l.focused_key.as_deref(), Some("hero-play"));
+    assert_eq!(f.l.page_scrolled, 0.0);
+}
+
 /// Without motion the ring stands still, asks for no more frames, and is drawn as far as the start has come.
 #[test]
 fn a_sliding_homes_start_stands_still_without_motion() {

@@ -228,6 +228,7 @@ impl Launcher {
         let sorted: Vec<&console::Entry> = sorted.map(|&n| &entries[n]).collect();
         let stars = slides::starred_games(data);
         let mine = slides::my_games(data, &stars);
+        self.back_to_cover(&sorted);
         self.keep_row_focus(ui, &mine);
         let caption = Caption::for_row(mine.iter().map(|item| item.badge));
         let wide = self.settings.home_wide_cards;
@@ -367,6 +368,20 @@ impl Launcher {
         }
         self.phone_row(&mut over, view, top);
         crate::gui::keep_in_place(&ctx, &slides::BUTTONS.map(Id::unique));
+    }
+
+    /// After a stream or a dialog the focus goes to the page's first item. A game of all games that had it
+    /// gets it back, so the player goes on where the game was started.
+    fn back_to_cover(&mut self, all: &[&console::Entry]) {
+        let keys = self.tv || self.input_source != crate::input_source::InputSource::None;
+        if !keys || !self.focus_screen || self.restore_key.is_some() {
+            return;
+        }
+        let game = self.focused_key.as_deref();
+        let game = game.and_then(|key| key.strip_prefix(slides::GAME));
+        if game.is_some_and(|game| all.iter().any(|entry| entry.key == game)) {
+            self.restore_key = self.focused_key.clone();
+        }
     }
 
     /// Whether what a PC has to say shows. It comes only while the page is at its start and the keys are not
