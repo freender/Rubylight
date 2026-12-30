@@ -310,15 +310,21 @@ impl Launcher {
         // Arrow keys and the D-pad move the focus at the end of a pass, where egui never reports
         // `gained_focus`: the move shows here as a new focused key, and the item scrolls into view
         // on that too (Tab moves report both; scrolling twice is one scroll).
+        // Showcase's buttons are where they are for all of the page.
+        let stays = self.on_top.is_some()
+            && self.screen == Screen::Home
+            && key.starts_with(home::slides::HERO);
         if response.has_focus() && self.focused_key.as_deref() != Some(key) {
             self.focused_key = Some(key.to_owned());
-            self.reveal(response);
+            if !stays {
+                self.reveal(response);
+            }
             super::feedback_hook::report(
                 &response.ctx,
                 nightjar_policy::ui_feedback_contract::Event::FocusTick,
             );
         }
-        if response.gained_focus() {
+        if response.gained_focus() && !stays {
             self.reveal(response);
         }
         if response.clicked() {
@@ -892,7 +898,7 @@ impl Launcher {
             _ => false,
         };
         if self.screen == Screen::Home && self.slides_row > 0.0 {
-            return !self.slides_down() && !self.bar_up;
+            return !self.slides_down() && !self.bar_up && self.pinned_from.is_none();
         }
         first && !(self.lets_bar_slide() && self.page_scrolled >= 1.0)
     }

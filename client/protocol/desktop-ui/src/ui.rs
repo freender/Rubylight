@@ -313,7 +313,7 @@ pub struct Launcher {
     /// Whether Showcase's bar is in the window: it comes when the focus goes up to it.
     bar_up: bool,
     /// The room its first screen keeps for what a PC or another device has to say, none without that.
-    slides_notes: Vec2,
+    slides_notes: bool,
     /// Whether the focus is under the first screen of a sliding game page, and where the first row of each
     /// column there starts.
     game_down: bool,
@@ -620,7 +620,7 @@ impl Launcher {
             pinned_from: None,
             slides_play: false,
             bar_up: false,
-            slides_notes: Vec2::ZERO,
+            slides_notes: false,
             game_down: false,
             game_tops: Vec::new(),
             work_host: None,

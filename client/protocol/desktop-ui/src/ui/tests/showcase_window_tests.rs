@@ -232,8 +232,12 @@ fn a_start_is_cancelled_with_a_press() {
 
 /// The names of games drawn whole under `y` and over what is fixed at the foot, from the top down.
 fn names_under(f: &Frames, y: f32) -> Vec<Rect> {
+    names_between(f, y, frame::page_rect(&f.ctx).bottom())
+}
+
+fn names_between(f: &Frames, y: f32, end: f32) -> Vec<Rect> {
     let games = &f.hosts.list[0].library().expect("a library").games;
-    let room = y..=frame::page_rect(&f.ctx).bottom();
+    let room = y..=end;
     let named = f.placed.iter().filter(|(text, at, _)| {
         games.iter().any(|game| game.title == *text)
             && room.contains(&at.top())
@@ -278,7 +282,14 @@ fn a_pressed_game_goes_on_top() {
             wheel(&mut f, row / 2.0 + size.y / 3.0);
             let slim = rect(&f, "hero-play");
             assert!(slim.width() < 60.0 && page.contains_rect(slim), "{name}");
-            let names = names_under(&f, slim.bottom() + 50.0);
+            // Upright a thumb reaches it at the foot.
+            let at_foot = *phone && size.y > size.x;
+            assert_eq!(slim.top() > size.y / 2.0, at_foot, "{name}: {slim:?}");
+            let names = if at_foot {
+                names_between(&f, 120.0, slim.top() - 20.0)
+            } else {
+                names_under(&f, slim.bottom() + 50.0)
+            };
             f.click_at(
                 names.last().expect("a game").left_center() + vec2(6.0, -30.0),
                 egui::PointerButton::Primary,

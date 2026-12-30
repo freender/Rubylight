@@ -1,6 +1,4 @@
-//! Showcase, a Home of three screens that slide. The first is the art of the game to go on with, its
-//! name and Play; Down slides up a row of the player's games, whose art and name follow the focus; Down again
-//! slides up all games. Up and Back go the same way back.
+//! The parts of Showcase, which its Home ([`super::pinned`]), a game's page and a start have between them.
 
 use super::*;
 use crate::config::Favourite;
@@ -13,21 +11,16 @@ use std::borrow::Cow;
 const SLIDE_SECONDS: f32 = 0.45;
 /// How much of the canvas lies over the art behind all games.
 pub(in crate::ui) const DIM: f32 = 0.8;
-/// Where the row's heading stands on the first screen, as a share of its height: the row starts under it.
-const PEEK: f32 = 0.775;
-/// Between the name and the row's heading, and between the row and the button hints.
-const NAME_GAP: f32 = 4.0;
-const ROW_FOOT: f32 = 12.0;
-/// A wide card has no words under it to keep its focus ring off the hints.
-const WIDE_FOOT: f32 = 22.0;
 /// A row's focus keys start with this, all games' with [`GAME`].
 pub(super) const MINE: &str = "mine:";
-const GAME: &str = "all:game:";
+pub(super) const GAME: &str = "all:game:";
 pub(in crate::ui) const HERO: &str = "hero-";
 const PLAY: &str = "hero-play";
 const OPTIONS: &str = "hero-options";
 const MONITOR: &str = "hero-monitor";
 pub(in crate::ui) const QUIT: &str = "hero-quit";
+/// All of them.
+pub(super) const BUTTONS: [&str; 6] = [PLAY, "hero-star", OPTIONS, MONITOR, "hero-retry", QUIT];
 /// Play, the buttons beside it, the air between them, and from Play's foot to the word under it.
 pub(in crate::ui) const PLAY_SIZE: f32 = 88.0;
 const SIDE_SIZE: f32 = 48.0;
@@ -36,10 +29,6 @@ pub(in crate::ui) const PLAY_OVER: f32 = 16.0;
 pub(in crate::ui) const WORD_GAP: f32 = 10.0;
 /// Where Play's middle stands on a game's page, as a share of the window's height.
 pub(in crate::ui) const PLAY_AT: f32 = 0.648;
-/// The room from the name to the row's heading that Play and its word take on the first screen.
-const PLAY_ROOM: f32 = PLAY_OVER + PLAY_SIZE + WORD_GAP + 34.0;
-/// The most what a PC has to say takes of the first screen's width.
-const NOTE_W: f32 = 560.0;
 /// How many wide cards stand side by side at most, about how wide one is where fewer do, and the most of a low
 /// window's height it takes. A phone shows the next one cut, for a finger to go on to.
 const WIDE_CARDS: f32 = 4.0;
@@ -114,18 +103,27 @@ pub(in crate::ui) fn art(ui: &mut Ui, game: Id, picture: Picture, ground: f32, v
     transition::stands(&ctx, from.to_here(ui));
 }
 
-/// [`art`] for a page with its game on top: over what `ui` shows, `whole` high where it is not `shut`.
-pub(super) fn art_on_top(ui: &mut Ui, game: Id, picture: Picture, whole: f32, shut: f32) {
+/// [`art`] for a page with its game on top: over `place`, `whole` high where it is not `shut`.
+pub(super) fn art_on_top(
+    ui: &mut Ui,
+    game: Id,
+    picture: Picture,
+    place: Rect,
+    whole: f32,
+    shut: f32,
+) {
     let ctx = ui.ctx().clone();
     let from = transition::Mark::here(ui);
     transition::standing(ui, |ui| {
-        let place = ui.clip_rect();
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(clip.intersect(place));
         let ink = frame::canvas(&ctx);
         ui.painter().rect_filled(place, 0.0, ink);
         let art = place.with_max_y(place.top() + whole);
         stage::backdrop_top(ui, Id::unique("home-slides"), game, picture, art);
         ui.painter()
             .rect_filled(place, 0.0, ink.gamma_multiply(DIM * shut));
+        ui.set_clip_rect(clip);
     });
     transition::stands(&ctx, from.to_here(ui));
 }
@@ -366,254 +364,6 @@ impl Launcher {
         }
     }
 
-    pub(super) fn slides(
-        &mut self,
-        ui: &mut Ui,
-        view: &View<'_>,
-        sources: &[Source<'_>],
-        data: &HomeData,
-        commands: &mut Vec<Command>,
-    ) {
-        let ctx = ui.ctx().clone();
-        if self.pins_game(&ctx) {
-            return self.pinned_home(ui, view, sources, data, commands);
-        }
-        self.on_top = None;
-        let window = ctx.content_rect();
-        let top = ui.cursor().top();
-
-        let hero = data.hero.as_ref().expect("home_slides saw one");
-        let lead = self.lead(ui, view, sources, data, commands);
-
-        let entries = data.library.shown();
-        let sorted = cached_home_rows(
-            &ctx,
-            &data.library,
-            sources,
-            &self.settings,
-            HomeGroup::None,
-            &self.recents,
-        );
-        let sorted = sorted.rows.iter().flat_map(|row| &row.game_indices);
-        let sorted: Vec<&console::Entry> = sorted.map(|&n| &entries[n]).collect();
-        let stars = starred_games(data);
-        let mine = my_games(data, &stars);
-        self.keep_row_focus(ui, &mine);
-        let caption = Caption::for_row(mine.iter().map(|item| item.badge));
-        let wide = self.settings.home_wide_cards;
-        let cover = CoverGrid::on(ui, self.grid_cover(&ctx)).width;
-        let cover = vec2(cover, cover_height(cover) + caption.height());
-        let size = if wide {
-            let width = wide_width(&ctx, ui.available_width());
-            vec2(width, wide_height(width))
-        } else {
-            cover
-        };
-        // Where the heading of the row stands in the window: on its own screen, and on the first one.
-        let foot = if wide { WIDE_FOOT } else { ROW_FOOT };
-        let page = frame::page_rect(&ctx).height() - shelves::HEAD_H;
-        let rests = page - foot - size.y;
-        let peeks = (window.height() * PEEK).max(rests + 1.0);
-        // The name stays in the window until all games push it out.
-        // It is where covers have room for it, so the choice of cards does not move it.
-        let over_covers = page - ROW_FOOT - cover.y;
-        let name_foot = (rests.min(over_covers) - NAME_GAP).min(peeks - PLAY_ROOM);
-        // What a PC has to say stands under Play, where the row peeks in: that is a screen further down then.
-        let notes = self.slides_notes(ui, view, window.top() - top);
-        let notes_foot = if frame::runs_under_hints(&ctx) {
-            window.height() - safe_area::safe_area(&ctx).bottom
-        } else {
-            frame::page_rect(&ctx).height()
-        };
-        // They end in air for a shelf under them.
-        let notes_top = notes_foot + space::S - notes.y;
-        let noted = notes.y > 0.0;
-        let peeks = if noted { window.height() } else { peeks };
-        let raised = if noted {
-            (name_foot - (notes_top - PLAY_ROOM)).max(0.0)
-        } else {
-            0.0
-        };
-        self.slides_row = peeks - rests;
-        let row = top + self.slides_row;
-        let second = row + window.height();
-        let scrolled = window.top() - top;
-        // From the first screen to the row, and from the row to all games.
-        let to_row = (scrolled / self.slides_row).clamp(0.0, 1.0);
-        let past_row = (scrolled - self.slides_row).max(0.0);
-        let along = (past_row / window.height()).min(1.0);
-
-        // The art stays where it is while the page slides over it.
-        let picture = lead.as_ref().map(|lead| lead.picture.clone());
-        let game = Id::unique(("stage", hero.host, hero.app));
-        art(
-            ui,
-            game,
-            picture.unwrap_or(Picture::Plain),
-            to_row,
-            DIM * along,
-        );
-
-        let before = self.focused_key.clone();
-        let on = |key: &Option<String>, part: &str| {
-            key.as_deref().is_some_and(|key| key.starts_with(part))
-        };
-        // Up from the first line goes back to the game it was left from, not to the nearest one.
-        let first_line = self.slides_first_line && on(&before, GAME);
-        if first_line && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowUp)) {
-            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-            self.restore_key = self
-                .slides_left
-                .clone()
-                .filter(|key| mine.iter().any(|item| item.key == *key))
-                .or_else(|| mine.first().map(|item| item.key.clone()));
-        }
-
-        // Down from the first screen goes to the game it shows.
-        let shown = game_key(data, hero.host, hero.app);
-        let below = mine.iter().find(|item| item.game == shown);
-        let below = below.or(mine.first()).map(|item| item.key.clone());
-        let on_note = self.on_note();
-        let note = self.note_key(view).filter(|_| noted);
-        self.bar_moves(ui);
-        if on(&before, HERO) && self.slides_go(ui, Key::ArrowDown) {
-            self.restore_key = note.map(str::to_owned).or(below);
-        } else if on_note && self.leaves_card && self.slides_go(ui, Key::ArrowDown) {
-            self.restore_key = below;
-        } else if on_note && self.slides_go(ui, Key::ArrowUp) {
-            self.slides_buttons();
-        } else if on(&before, MINE) && self.slides_go(ui, Key::ArrowUp) {
-            // Play is for the game the row was left from.
-            self.follow.turn();
-            self.slides_buttons();
-        }
-
-        let foot = window.top() + name_foot - raised * (1.0 - to_row) - past_row;
-        ui.scope(|ui| {
-            ui.multiply_opacity(1.0 - along);
-            if let Some(lead) = &lead {
-                let name = name_over(ui, &hero.title, lead, foot);
-                if to_row <= 0.0 {
-                    Place {
-                        name: name.bottom() - window.top(),
-                        play: foot + PLAY_OVER + PLAY_SIZE / 2.0 - window.top(),
-                    }
-                    .keep(&ctx);
-                }
-            }
-        });
-        self.bar_mark(ui, 1.0 - to_row);
-        let buttons = lead.is_some() && {
-            let problem = lead.as_ref().is_some_and(|lead| lead.problem);
-            let at = pos2(window.center().x, foot + PLAY_OVER + PLAY_SIZE / 2.0);
-            let down = self.slides_down();
-            let shown = 1.0 - to_row;
-            let seats = Seats::round(at);
-            self.slide_actions(
-                ui, view, sources, hero, problem, &seats, shown, down, commands,
-            )
-        };
-        if on(&self.focused_key, HERO) && self.focused_key != before {
-            slide(ui, top);
-        }
-
-        ui.add_space(top + peeks - ui.cursor().top());
-        ui.scope(|ui| {
-            ui.multiply_opacity(1.0 - along);
-            heading(ui, tr("Your games"), None);
-            let mut pinned = vec![0];
-            for key in [&self.restore_key, &self.focused_key, &self.slides_left] {
-                let at = key
-                    .as_ref()
-                    .and_then(|key| mine.iter().position(|i| i.key == *key));
-                push_pinned_row(&mut pinned, at);
-            }
-            let id = Id::unique("home-slides-row");
-            shelves::row_of_covers(ui, id, mine.len(), size, &pinned, |ui, n| {
-                let first = n == 0 && !buttons;
-                if wide {
-                    self.game_card(ui, view, &mine[n], size.x, first, commands);
-                } else {
-                    self.game_cover(ui, view, &mine[n], caption, size.x, first, commands);
-                }
-            });
-        });
-        if on(&self.focused_key, MINE) {
-            self.slides_left = self.focused_key.clone();
-            if self.focused_key != before || self.slides_settles {
-                slide(ui, row);
-            }
-        }
-
-        // All games leave the art as it is.
-        let follow = self.follow.clone();
-        ui.add_space(second - ui.cursor().top());
-        self.all_games_slide(ui, view, &sorted, &stars, second, commands);
-        if on(&self.focused_key, GAME) {
-            self.follow = follow;
-        }
-
-        if to_row < 1.0 {
-            if noted {
-                frame::unshade_hints(&ctx, 1.0 - to_row);
-            }
-            self.draw_notes(ui, view, top + notes_top, 1.0 - to_row, commands);
-        }
-        if self.on_note() && (self.focused_key != before || self.slides_settles) {
-            slide(ui, top);
-        }
-    }
-
-    /// The room for what a PC or another device has to say. It changes only while the first screen shows, or
-    /// the row would move under the player, and stays while a menu hides the tip.
-    fn slides_notes(&mut self, ui: &Ui, view: &View<'_>, scrolled: f32) -> Vec2 {
-        let failed = |host: &Host| host.native.error.is_some();
-        let some = self.note_key(view).is_some() || view.hosts.list.iter().any(failed);
-        if scrolled <= 0.5 && matches!(self.dialog, Dialog::None) {
-            if !some {
-                self.slides_notes = Vec2::ZERO;
-            } else if self.slides_notes == Vec2::ZERO {
-                // Drawn once unseen for its size.
-                self.slides_notes = vec2(1.0, 1.0);
-                ui.ctx().request_repaint();
-            }
-        }
-        self.slides_notes
-    }
-
-    /// Draws them in the middle of the page with their top at `y`, as far there as `shown` says.
-    fn draw_notes(
-        &mut self,
-        ui: &mut Ui,
-        view: &View<'_>,
-        y: f32,
-        shown: f32,
-        commands: &mut Vec<Command>,
-    ) {
-        let size = self.slides_notes;
-        if size == Vec2::ZERO {
-            return;
-        }
-        let page = ui.available_rect_before_wrap();
-        let left = page.center().x - size.x / 2.0;
-        let room = Rect::from_min_size(pos2(left, y), vec2(NOTE_W.min(page.width()), size.y));
-        let mut inside = ui.new_child(
-            UiBuilder::new()
-                .id_salt("home-notes")
-                .max_rect(room)
-                .layout(Layout::top_down(Align::Min)),
-        );
-        inside.spacing_mut().item_spacing.y = 0.0;
-        let measured = size.y > 1.0;
-        inside.multiply_opacity(if measured { shown } else { 0.0 });
-        self.home_notes(&mut inside, view, commands);
-        let drawn = inside.min_rect().size();
-        if drawn.y > 1.0 && (drawn - size).abs().max_elem() > 0.5 {
-            self.slides_notes = drawn;
-            ui.ctx().request_repaint();
-        }
-    }
-
     pub(super) fn all_games_slide(
         &mut self,
         ui: &mut Ui,
@@ -624,9 +374,6 @@ impl Launcher {
         commands: &mut Vec<Command>,
     ) {
         let ctx = ui.ctx().clone();
-        if !self.pins_game(&ctx) {
-            ui.add_space(frame::room_top(&ctx));
-        }
         heading(ui, tr("All games"), Some(entries.len()));
 
         let grid = CoverGrid::on(ui, self.grid_cover(&ctx));
@@ -791,7 +538,9 @@ impl Launcher {
             let key = self.focused_key.as_deref();
             key.is_some_and(|key| key.starts_with(part))
         };
-        if on(GAME) && self.slides_left.is_some() {
+        if on(HERO) && self.pinned_from.is_some() {
+            self.restore_key = self.pinned_from.take();
+        } else if on(GAME) && self.slides_left.is_some() {
             self.restore_key = self.slides_left.clone();
         } else if on(GAME) || on(MINE) {
             self.slides_home();
@@ -846,8 +595,7 @@ impl Launcher {
         self.slides_play = main.enabled;
         let wanted = |key: &Option<String>| key.as_deref().is_some_and(|k| k.starts_with(HERO));
         // The focus is on Play a frame before its key says so.
-        let ids = [PLAY, "hero-star", OPTIONS, MONITOR, "hero-retry", QUIT];
-        let has_focus = ids
+        let has_focus = BUTTONS
             .iter()
             .any(|id| ui.memory(|m| m.has_focus(Id::unique(id))));
         // A finger or a wheel leaves the screen without moving the focus: Play takes no press unseen.

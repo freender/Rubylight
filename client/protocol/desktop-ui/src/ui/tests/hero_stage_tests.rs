@@ -1340,6 +1340,17 @@ fn settled(f: &mut Frames) {
     (0..4).for_each(|_| rest(f));
 }
 
+/// Opens the page of the game on top, as Open in its options does.
+fn opens_page(f: &mut Frames) {
+    let hero = f.l.hero.clone().expect("a game");
+    f.l.open(Screen::Game {
+        host: hero.host,
+        app: hero.app,
+    });
+    settled(f);
+    assert!(matches!(f.l.screen, Screen::Game { .. }));
+}
+
 fn go(f: &mut Frames, key: Key) -> String {
     f.press(key);
     settled(f);
@@ -1374,7 +1385,7 @@ fn slides_down_and_back(wide: bool) {
     let first = go(&mut f, Key::ArrowDown);
     assert!(first.starts_with("mine:"), "{first}");
     let row = f.l.page_scrolled;
-    assert!(row > 100.0 && row < f.size.y / 2.0, "{row}");
+    assert_eq!(row, 0.0, "it stands under Play from the start");
     assert_eq!(
         f.l.hero.as_ref(),
         Some(&last_played),
@@ -1401,10 +1412,10 @@ fn slides_down_and_back(wide: bool) {
         assert!((width - in_row).abs() < 1.0, "{width}, {in_row} in the row");
     }
     let second = f.l.page_scrolled;
-    assert!(
-        (second - row - f.size.y).abs() < 1.0,
-        "{second} after {row}"
-    );
+    assert!(second >= f.l.slides_row, "{second}");
+    let slim = rect_of(&f, Id::unique(play));
+    let at = rect_of(&f, focused(&f).expect("a focus"));
+    assert!(slim.bottom() < at.top(), "{slim:?} over {at:?}");
     shoot_page(&mut f, &shot("all"));
     go(&mut f, Key::ArrowDown);
     assert!(f.l.page_scrolled > second);
@@ -1611,8 +1622,8 @@ fn a_sliding_homes_game_page_goes_down_to_its_rows_and_back() {
     let from_row = go(&mut f, Key::ArrowRight);
     let row = f.l.page_scrolled;
     shoot_page(&mut f, "page-from-row");
-    assert_eq!(go(&mut f, Key::Enter), play);
-    assert!(matches!(f.l.screen, Screen::Game { .. }));
+    opens_page(&mut f);
+    assert_eq!(f.l.focused_key.as_deref(), Some(play));
     assert_eq!(f.l.page_scrolled, 0.0);
     shoot_page(&mut f, "page-ready");
     assert_eq!(go(&mut f, Key::ArrowUp), "top-Games");
@@ -2512,7 +2523,7 @@ fn showcase_has_room_for_a_long_tip() {
     shoot_page(&mut f, "showcase-tip-long");
     let line = |f: &Frames, text: &str| f.placed.iter().find(|(t, ..)| t == text).map(|p| p.1);
     let status = line(&f, "Running on Living Room PC").expect("the line over the name");
-    assert!(status.top() >= 78.0, "{status:?}");
+    assert!(status.top() >= 24.0, "{status:?}");
     assert_eq!(go(&mut f, Key::ArrowDown), "tip-main");
     let at = rect_of(&f, focused(&f).expect("a focus"));
     assert!(at.bottom() <= f.size.y - 30.0, "{at:?}");
@@ -2541,7 +2552,6 @@ fn showcase_has_its_notes_between_play_and_the_games() {
         settled(&mut f);
         assert_eq!(f.l.focused_key.as_deref(), Some(play), "{name}");
         shoot_page(&mut f, &format!("showcase-{name}"));
-        assert!(f.l.slides_row > without, "{name}");
         let foot = rect_of(&f, Id::unique(play)).bottom();
 
         assert_eq!(go(&mut f, Key::ArrowDown), key);
@@ -2555,7 +2565,7 @@ fn showcase_has_its_notes_between_play_and_the_games() {
         go(&mut f, Key::ArrowDown);
         assert!(go(&mut f, Key::ArrowDown).starts_with("mine:"), "{name}");
         let row = f.l.page_scrolled;
-        assert!((row - f.l.slides_row).abs() < 1.0, "{name}: {row}");
+        assert!(row > 0.0 && row <= f.l.slides_row, "{name}: {row}");
         shoot_page(&mut f, &format!("showcase-{name}-row"));
         assert_eq!(go(&mut f, Key::ArrowUp), play, "{name}");
         assert_eq!(f.l.page_scrolled, 0.0, "{name}");
@@ -2605,8 +2615,7 @@ fn showcases_bar_comes_when_the_focus_goes_up_to_it() {
         let hidden = |f: &Frames| rect_of(f, bar).bottom() < 0.0;
         if page {
             go(&mut f, Key::ArrowDown);
-            go(&mut f, Key::Enter);
-            assert!(matches!(f.l.screen, Screen::Game { .. }));
+            opens_page(&mut f);
         }
         assert_eq!(f.l.focused_key.as_deref(), Some(play));
         assert!(hidden(&f), "{page}");
@@ -2651,13 +2660,6 @@ fn the_bar_stays_on_pages_beside_showcase() {
         let bar = rect_of(&f, Id::unique(("nav", "Games")));
         assert_eq!(bar.top(), frame::bar_band(&f.ctx).min);
     }
-}
-
-/// The name and Play are at the same height over wide cards and over covers.
-#[test]
-fn showcases_play_stays_when_the_cards_change() {
-    let at = |wide| rect_of(&sliding_home(wide), Id::unique("hero-play"));
-    assert_eq!(at(true), at(false));
 }
 
 /// Puts what stands at `n` of the row in Steam's favourites, as its PC says it. Its name in the row.
@@ -2833,7 +2835,9 @@ fn the_logo_stays_while_the_bar_comes_and_goes() {
     assert_eq!(mark(&f), Some(alone));
     go(&mut f, Key::ArrowDown);
     go(&mut f, Key::ArrowDown);
-    assert_eq!(mark(&f), None, "the row has the screen for itself");
+    assert_eq!(mark(&f), Some(alone), "the row stands under it");
+    go(&mut f, Key::ArrowDown);
+    assert_eq!(mark(&f), None, "the slim bar has its place");
 }
 
 /// Play for another game than the one that runs asks before that one is quit.

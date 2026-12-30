@@ -76,12 +76,28 @@ pub fn follow_focus_under(
 ) {
     let key = egui::Id::unique(("follow-focus", area));
     let mut last = ui.data(|d| d.get_temp::<Option<egui::Id>>(key)).flatten();
-    if focus_is_apart(ui) {
+    if focus_is_apart(ui) || focus_is_kept(ui) {
         last = ui.memory(|m| m.focused());
     } else {
         follow_focus_inset(ui, &mut last, top_inset);
     }
     ui.data_mut(|d| d.insert_temp(key, last));
+}
+
+/// Says for this frame which widgets of a page stand still while it scrolls: it does not go to them.
+pub fn keep_in_place(ctx: &egui::Context, ids: &[egui::Id]) {
+    let kept = (ids.to_vec(), ctx.cumulative_frame_nr());
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("focus-kept"), kept));
+}
+
+fn focus_is_kept(ui: &egui::Ui) -> bool {
+    let kept = ui.data(|d| d.get_temp::<(Vec<egui::Id>, u64)>(egui::Id::unique("focus-kept")));
+    kept.is_some_and(|(ids, frame)| {
+        frame + 1 >= ui.ctx().cumulative_frame_nr()
+            && ui
+                .memory(|m| m.focused())
+                .is_some_and(|id| ids.contains(&id))
+    })
 }
 
 /// The part of a page that scrolls by itself, and the frame it was last drawn in.

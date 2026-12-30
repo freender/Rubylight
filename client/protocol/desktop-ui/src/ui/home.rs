@@ -189,7 +189,7 @@ impl Launcher {
             let showcase = self.home_slides(&data);
             self.keep_view_focus(showcase);
             if showcase {
-                self.slides(ui, view, sources, &data, commands);
+                self.pinned_home(ui, view, sources, &data, commands);
                 return;
             }
             self.slides_row = 0.0;
@@ -672,7 +672,11 @@ impl Launcher {
         }
         let dots = cover_dots(ui, response, image);
         if self.on_top.as_ref() == Some(&item.game) {
-            pinned::mark_on_top(ui, image);
+            let focused = response.has_focus() && safe_area::shows_ring(ui.ctx());
+            if !focused {
+                let keys = self.input_source != crate::input_source::InputSource::None;
+                pinned::mark_on_top(ui, image, keys);
+            }
         }
         if response.clicked() && !self.puts_on_top(ui.ctx(), item) {
             stage::selected(ui.ctx(), item.host, item.app, image);
@@ -687,7 +691,12 @@ impl Launcher {
         if let Some(star) = star {
             commands.push(Command::ToggleFavourite(star.clone()));
         }
-        if let Some(anchor) = menu_request(ui, response, dots.as_ref()) {
+        let go = if self.on_top.is_some() {
+            en("Play")
+        } else {
+            en("Open")
+        };
+        if let Some(anchor) = menu_request_going(ui, response, dots.as_ref(), go) {
             let game = GameTarget::Library {
                 app: item.app,
                 favourite: item.star.is_some(),
