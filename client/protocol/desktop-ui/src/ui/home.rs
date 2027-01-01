@@ -778,27 +778,12 @@ impl Launcher {
             });
         } else {
             let gap = self.shelf_gap(ui, width);
-            let (row, whole) =
-                shelves::row_of_covers(ui, id, items.len(), size, gap, &pinned, |ui, n| {
-                    let takes = wants_first && n == 0;
-                    if self.game_cover(ui, view, &items[n], caption, width, takes, commands) {
-                        unstarred = Some(n);
-                    }
-                });
-            // A finger moves a shelf, not the focus: the game it brings to the start of the row is the one it is at.
-            let swiped = id.with("whole");
-            let last = ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or(swiped, whole), whole));
-            if ui.input(|i| i.pointer.is_decidedly_dragging()) {
-                self.pressed.tapped = false;
-            }
-            if last != whole
-                && !self.pressed.tapped
-                && self.stage_follows()
-                && safe_area::is_touch_device(ui.ctx())
-            {
-                self.follow.swiped = items.get(whole).map(|item| item.key.clone());
-                ui.ctx().request_repaint();
-            }
+            let row = shelves::row_of_covers(ui, id, items.len(), size, gap, &pinned, |ui, n| {
+                let takes = wants_first && n == 0;
+                if self.game_cover(ui, view, &items[n], caption, width, takes, commands) {
+                    unstarred = Some(n);
+                }
+            });
             self.follow_shelf(ui, before.as_deref(), row.with_min_y(top), under_stage);
         }
         // The focus moves to the next favourite (else the one before), not back to the top. In Your games the card may stay.
@@ -1049,7 +1034,7 @@ impl Launcher {
             }
         }
         self.focus_card(&response, &item.key, &item.game, first);
-        self.follow(&response, &item.key, item.host, item.app, item.title);
+        self.follow(&response, item.host, item.app, item.title);
         let image = Rect::from_min_size(response.rect.min, vec2(width, cover_height(width)));
         let dots = if list {
             None

@@ -22,8 +22,6 @@ pub(in crate::ui) struct Follow {
     /// The game the player is at, and since when.
     next: Option<(Hero, f64)>,
     pub shown: Option<Hero>,
-    /// The first whole cover of the shelf a finger moved last, by its focus key.
-    pub swiped: Option<String>,
     /// The player is at a game in this frame.
     here: bool,
 }
@@ -188,17 +186,15 @@ impl Launcher {
             .is_some_and(|look| look.parts.home.stage == nightjar_policy::plugin::Stage::Center)
     }
 
-    /// Whether the player is at the game of `response`: with the focus, with a pointer that rests there, or because it is the
-    /// first whole one of the shelf they swiped.
-    fn is_at(&self, response: &Response, key: &str) -> bool {
+    /// Whether the player is at the game of `response`: with the focus, or with a mouse that rests there. A finger
+    /// that moves a shelf only looks: its tap puts a game on the stage.
+    fn is_at(&self, response: &Response) -> bool {
         let ctx = &response.ctx;
         if self.tv || self.input_source != crate::input_source::InputSource::None {
             return response.has_focus();
         }
-        if safe_area::is_touch_device(ctx) {
-            return self.follow.swiped.as_deref() == Some(key);
-        }
-        if !response.hovered() || ctx.input(|i| i.any_touches()) {
+        if safe_area::is_touch_device(ctx) || !response.hovered() || ctx.input(|i| i.any_touches())
+        {
             return false;
         }
         let passing = ctx.input(|i| i.pointer.velocity().length() > PASSING);
@@ -210,15 +206,8 @@ impl Launcher {
     }
 
     /// The stage turns to the game the player rests at.
-    pub(super) fn follow(
-        &mut self,
-        response: &Response,
-        key: &str,
-        host: u64,
-        app: u32,
-        title: &str,
-    ) {
-        if !self.stage_follows() || !self.is_at(response, key) {
+    pub(super) fn follow(&mut self, response: &Response, host: u64, app: u32, title: &str) {
+        if !self.stage_follows() || !self.is_at(response) {
             return;
         }
         self.follow.here = true;

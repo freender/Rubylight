@@ -182,6 +182,51 @@ fn plugin_a_finger_puts_a_game_on_the_stage_and_plays_on_covers() {
 }
 
 #[test]
+fn plugin_a_swiped_row_leaves_the_stage_alone() {
+    let size = [412., 915.];
+    let (mut f, card, id) = pointed("phone", size, true, false);
+    f.click_at(card, egui::PointerButton::Primary);
+    rest(&mut f);
+    let tapped = shown(&f);
+    let was = f.ctx.read_response(id).expect("it is drawn").rect;
+    // egui scrolls under a finger once it has seen one.
+    let touch = |phase| egui::Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase,
+        pos: Pos2::ZERO,
+        force: None,
+    };
+    f.frame(vec![
+        touch(egui::TouchPhase::Start),
+        touch(egui::TouchPhase::End),
+    ]);
+    let (from, to) = (pos2(350., card.y), pos2(60., card.y));
+    f.frame(super::screens::finger(from, true));
+    for step in 1..=8 {
+        let at = from.lerp(to, step as f32 / 8.);
+        f.time -= 0.034;
+        f.frame(vec![egui::Event::PointerMoved(at)]);
+        assert_eq!(shown(&f), tapped);
+    }
+    f.frame(super::screens::finger(to, false));
+    // A tap on a row that still glides only stops it.
+    for _ in 0..200 {
+        f.time -= 0.034;
+        f.frame(Vec::new());
+    }
+    rest(&mut f);
+    let moved = f
+        .ctx
+        .read_response(id)
+        .is_none_or(|r| (r.rect.left() - was.left()).abs() > 50.);
+    assert!(moved, "the row moved");
+    assert_eq!(shown(&f), tapped, "the stage did not");
+    f.click_at(pos2(size[0] / 2., card.y), egui::PointerButton::Primary);
+    assert_ne!(shown(&f), tapped, "a tap turns it");
+}
+
+#[test]
 fn plugin_a_tapped_game_stays_on_the_stage_where_several_fit() {
     let size = [1024., 1366.];
     let (mut f, card, _) = pointed("tablet", size, true, false);

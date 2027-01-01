@@ -28,7 +28,7 @@ fn phone(size: [f32; 2]) -> Frames {
     f
 }
 
-fn finger(pos: Pos2, pressed: bool) -> Vec<egui::Event> {
+pub(super) fn finger(pos: Pos2, pressed: bool) -> Vec<egui::Event> {
     let button = egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,
