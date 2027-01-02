@@ -15,7 +15,7 @@ const WINDOWS: [(&str, [f32; 2]); 7] = [
 ];
 
 /// The game on the stage, as the app starts it.
-fn start(f: &Frames) -> ConnectingView {
+pub(super) fn start(f: &Frames) -> ConnectingView {
     let before =
         f.l.before_start
             .as_ref()

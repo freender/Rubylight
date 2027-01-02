@@ -9,6 +9,7 @@ mod game_facts;
 mod grid;
 mod one_row;
 mod placing;
+mod screens;
 mod showcase_edges;
 mod slim_top;
 mod starting;
