@@ -46,6 +46,18 @@ pub(in crate::ui) struct CoverPlay {
     again: bool,
 }
 
+impl Pressed {
+    /// Whether the cover with Play on it is one of all games. None without one.
+    pub(super) fn cover_in_grid(&self) -> Option<bool> {
+        self.cover.as_ref().map(|play| in_grid(&play.key))
+    }
+}
+
+/// Whether the card with this focus key is one of all games, not of the row over them.
+fn in_grid(key: &str) -> bool {
+    key.contains(":game:")
+}
+
 #[cfg(test)]
 impl CoverPlay {
     pub(in crate::ui) fn image(&self) -> Rect {
@@ -84,7 +96,7 @@ impl Launcher {
         self.follow.show(game);
         self.pressed.cover = None;
         ctx.request_repaint();
-        let in_row = !item.key.contains(":game:");
+        let in_row = !in_grid(&item.key);
         let tapped = in_row && !self.uses_keys() && safe_area::is_touch_device(ctx);
         if tapped {
             // The game comes to the middle of the row, as far as the row goes.

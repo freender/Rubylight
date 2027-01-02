@@ -314,6 +314,7 @@ pub struct Launcher {
     follow: home::Follow,
     /// Where the arrow keys go between Home's stage and its games.
     walk: home::Walk,
+    screens: home::Screens,
     /// What a press on a game of Home left.
     pressed: home::cover_play::Pressed,
     /// Current, eligible Work page only. The local preference lives on the PC record.
@@ -620,6 +621,7 @@ impl Launcher {
             hero: None,
             follow: Default::default(),
             walk: Default::default(),
+            screens: Default::default(),
             pressed: Default::default(),
             work_host: None,
             work_check: None,
